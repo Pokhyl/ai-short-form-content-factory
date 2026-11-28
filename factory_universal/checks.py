@@ -34,6 +34,19 @@ def check():
  on_rack={**after,'alt':'Drying handmade paper sheets on racks.','depiction':'File:Drying handmade paper.jpg'}
  assert app.photo_score(after,drying,'How paper is made')<0
  assert app.photo_score(on_rack,drying,'How paper is made')>=0
+ reel_scene={'text':'In the winder section reels of paper are slit into smaller rolls.','process_intent':True}
+ sheet_cutter={'provider':'commons','depiction':'File:Herold Hydraulic Guillotine - Paper Cutters.jpg',
+               'alt':'Herold Hydraulic Guillotine for paper sheets','categories':['Category:Roll slitting'],'width':1200,'height':900}
+ assert app.photo_score(sheet_cutter,reel_scene,'Paper')<0
+ rolled_coils={'provider':'commons','depiction':'File:Steel coil slitting line.jpg',
+               'alt':'A slitter rewinder slits steel coils at the plant.','width':1200,'height':900}
+ assert app.photo_score(rolled_coils,{'text':'Steel coils are slit into narrower rolls.','process_intent':True},'Steel')>=0
+ web_scene={'text':'Tissue machines form the paper web around a forming roll.','process_intent':True}
+ hand_mould={'provider':'commons','depiction':'File:Handmade paper mould.jpg','alt':'A paper maker forms sheets by hand.','width':1200,'height':900}
+ mill={'provider':'commons','depiction':'File:Fourdrinier paper machine.jpg',
+       'alt':'Forming wet paper on the wire section of the machine.','width':1200,'height':900}
+ assert app.photo_score(hand_mould,web_scene,'Paper')<0
+ assert app.photo_score(mill,web_scene,'Paper')>=0
  assert not app.photographic_metadata({'depiction':'File:Before After Specimen Washing.jpg'})
  for depiction,description in [
   ('File:Infographic- evolution of a star.jpg','A team of researchers reports a discovery.'),

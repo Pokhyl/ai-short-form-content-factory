@@ -1529,7 +1529,9 @@ def discover_photos(topic,lang,slots):
   queries=([('incategory:"'+category+'"')] if category else [])+[topic+' machinery',' '.join(core_terms)+(' mill interior' if 'mill' in profile.get('visual_vocabulary',[]) else ' handmade')]
   stages=[(profile.get('name') or ' '.join(core_terms))+' '+STAGE_QUERIES[next(iter(scene_actions(slot['text'])))] for slot in slots if scene_actions(slot['text'])!={'production'}]
   equipment=list(dict.fromkeys(name for slot in slots for name in slot.get('process_equipment',[])))
-  stages=equipment[:4]+stages
+  continuous=list(dict.fromkeys(name for slot in slots for name in continuous_process(slot)))
+  specific=[topic+' '+CONTINUOUS_PROCESS[name][2] for name in continuous]
+  stages=specific+equipment[:4]+stages
   actions_needed=list(dict.fromkeys(next(iter(scene_actions(slot['text']))) for slot in slots if scene_actions(slot['text'])!={'production'}))
   process_terms=slots[0].get('general_process_material') or ' '.join(core_terms)
   stages += [process_terms+' '+STAGE_QUERY_TOOLS[action][index] for index in range(2) for action in actions_needed]
@@ -1657,6 +1659,17 @@ def scene_actions(text):
 STAGE_QUERIES={'press':'press','drain':'screen','cut':'cutting slitting','mix':'mixing raw materials','melt':'melting furnace','dry':'drying','inspect':'quality inspection','cool':'annealing','shape':'forming molding','heat':'heating','fire':'kiln firing','decorate':'decorating hand painting','production':'manufacturing'}
 STAGE_QUERY_TOOLS={'drain':['mould','sieve'],'press':['pulp press','hydraulic press'],'dry':['drying sheets','drying racks'],'shape':['mould','forming'],'heat':['furnace','heating equipment'],'fire':['kiln firing','kiln loading'],'decorate':['decorating','worker painting'],'melt':['furnace','molten'],'cool':['annealing','cooling'],'inspect':['inspection','quality control'],'mix':['mixer','mixing'],'cut':['cutter','slitting'],'production':['machinery','factory']}
 
+REEL_SLITTING=r'\b(?:slitter[ -]?rewinder|(?:reel|roll|coil|web) slitt(?:er|ing)|(?:reels?|rolls?|coils?)\b[^.!?]{0,55}\b(?:slit|slitting)|(?:slit|slitting)\b[^.!?]{0,40}\b(?:reels?|rolls?|coils?)|(?:продольн\w*|поздовжн\w*)\s+р[еі]з\w*[^.!?]{0,40}\bрулон\w*|ci[ęe]ci\w* wzdłużn\w*[^.!?]{0,40}\b(?:rol\w*|zwoj\w*))\b'
+FORMING_SECTION=r'\b(?:tissue machines?|forming rolls?|wire section|сеточн\w* част\w*|сітков\w* част\w*|sekcj\w* sitow\w*)\b'
+CONTINUOUS_PROCESS={
+ 'web forming section':(FORMING_SECTION,FORMING_SECTION+r'|\b(?:Fourdrinier|forming fabric)\b','forming section forming rolls'),
+ 'reel slitting':(REEL_SLITTING+r'|\bwinder section\b',REEL_SLITTING+r'|\b(?:slitting line|winder section)\b','slitter rewinder'),
+}
+
+def continuous_process(slot):
+ if not slot.get('process_intent'):return ()
+ return tuple(name for name,(caption,_,_) in CONTINUOUS_PROCESS.items() if re.search(caption,slot['text'],re.I))
+
 
 def visual_competitors(topic,candidates):
  core=topic_terms(topic,'en');generic={'energy','power','system','process','technology','science','history','type','method','production','manufacturing'}
@@ -1693,6 +1706,8 @@ def depicted_process_equipment(photo,slot):
 def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
+ operation_metadata=p.get('depiction','')+' '+p.get('alt','')[:950]
+ if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
  toy_pattern=r'\b(?:toys?|toy model|playset|Spielzeug|zabawk\w*|іграш\w*|игруш\w*)\b'
  if re.search(toy_pattern,p.get('depiction') or p.get('alt',''),re.I) and not re.search(toy_pattern,topic,re.I):return -1
  periods=artifact_scene_centuries(slot)
