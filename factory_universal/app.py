@@ -2309,7 +2309,8 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   if before_send is not None:
    slots=prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen,direction)
   script=' '.join(slot['text'] for slot in slots);spoken=selected_voice_request(lang,script)['input']['text'];identity=hashlib.sha256(spoken.encode()).hexdigest()
-  if sources and sources[0].get('strict_translated_scope') and manufacturing_intent(topic) and natural_duration_ms(script,lang)<duration*750:
+  measured_plan=completed_plan and identity==narration_digest(lang,completed_plan)
+  if manufacturing_intent(topic) and not measured_plan and natural_duration_ms(script,lang)<duration*750:
    raise ValueError('Source-backed and illustrated narration is too short for the requested duration')
   if identity in seen:raise ValueError('Duplicate narration prevented before synthesis')
   seen.add(identity)

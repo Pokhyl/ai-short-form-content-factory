@@ -47,6 +47,15 @@ def check():
        'alt':'Forming wet paper on the wire section of the machine.','width':1200,'height':900}
  assert app.photo_score(hand_mould,web_scene,'Paper')<0
  assert app.photo_score(mill,web_scene,'Paper')>=0
+ from unittest.mock import patch
+ short_plan=[{'text':'The rollers press the sheet.'}]
+ with patch.object(app,'initial_natural_budget',return_value=30),patch.object(app,'out_of_window_narrations',return_value=set()), \
+      patch.object(app,'completed_narration_plan',return_value=None),patch.object(app,'plan_script',return_value=short_plan), \
+      patch.object(app,'natural_duration_ms',return_value=7400),patch.object(app,'google_voice_once') as synthesize:
+  try:app.prepare_selected_narration([], 'Paper manufacturing','en','owned-test',30)
+  except ValueError as error:assert 'illustrated narration is too short' in str(error)
+  else:raise AssertionError('An obviously short manufacturing script must stop before synthesis')
+  synthesize.assert_not_called()
  assert not app.photographic_metadata({'depiction':'File:Before After Specimen Washing.jpg'})
  for depiction,description in [
   ('File:Infographic- evolution of a star.jpg','A team of researchers reports a discovery.'),
