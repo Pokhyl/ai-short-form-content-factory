@@ -2,6 +2,15 @@ import app
 import storyboard
 
 def check():
+ indexed_results=[
+  {'url':'https://commons.wikimedia.org/wiki/File%3AWorking_with_wood.jpg','content':'Unused search excerpt'},
+  {'url':'https://commons.wikimedia.org/wiki/File:Working_with_wood.jpg'},
+  {'url':'https://commons.wikimedia.org/wiki/File:Combining_%C5%81%C3%B3d%C5%BA.png#file'},
+  {'url':'https://commons.wikimedia.org/wiki/File:Diagram.svg'},
+  {'url':'https://commons.wikimedia.org/wiki/File:Injected.jpg%7CFile:Other.jpg'},
+  {'url':'https://commons.wikimedia.org.example/wiki/File:Impostor.jpg'},
+ ]
+ assert app.indexed_commons_titles(indexed_results)==['File:Working with wood.jpg','File:Combining Łódź.png']
  assert app.tokens('Volcanoes cats dogs species series')==['volcano','cat','dog','species','series']
  parser=app.WikiHTML('en',paragraphs_only=True)
  parser.feed('<h2>History</h2><div>Fragment</div><p>A complete paragraph.</p><ul><li>A list fragment.</li></ul><table><tr><td>Table fragment.</td></tr></table>')
@@ -70,6 +79,15 @@ def check():
 
  # Regression: the real measured sequence changes text, preserves selected voice, and stops after three sends.
  from unittest.mock import patch
+ indexed_source={'photo_supplement_loaded':True}
+ indexed_slots=[{'text':'Workers cut the lumber.','process_intent':True,'source_driven':True}]
+ with patch.object(app,'_prepare_visuals',side_effect=app.PhotoPoolTooSmall(0,6)),patch.object(app,'indexed_commons_photos',return_value=[]) as index_search:
+  for unused in range(2):
+   try:app.prepare_visuals('owned-test',[indexed_source],'Sawmilling','en',30,indexed_slots)
+   except app.PhotoPoolTooSmall:pass
+   else:raise AssertionError('Missing photographs must still block rendering')
+  index_search.assert_called_once()
+  assert 1<=len(index_search.call_args.args[0])<=2
  from tempfile import TemporaryDirectory
  import io,hashlib,uuid
  with TemporaryDirectory() as temp:

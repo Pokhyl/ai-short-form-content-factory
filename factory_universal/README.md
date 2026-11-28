@@ -31,6 +31,8 @@ Install the pinned translation files with `python3 factory_universal/setup_model
 
 Manufacturing scenes can query a tool explicitly linked in the narrated source paragraph. Tool metadata can support a scene when it identifies the tool in use and its documented function matches the operation. Kiln firing and decoration have separate media queries and image checks. A repeat can prioritize photos from an earlier render with the same caption and source revision after refreshing their licensing metadata. Natural speech can fall up to 200 ms below the 90% coverage target, with exact video duration and the selected recording's playback speed preserved.
 
+If the usual visual pool and article supplements cannot cover a manufacturing scene, the staged web-index fallback tries up to two scene queries. It extracts Commons filenames from SearXNG results, then retrieves original license and description metadata through Commons. These candidates pass the existing scene, photograph and duplicate checks before they can appear in an MP4.
+
 No Gemini or paid model APIs. eSpeak is an internal duration estimate only and is never audible output.
 
 | Language | Owner-selected voice |

@@ -391,7 +391,10 @@ def wikipedia(topic,lang):
   suffix={'en':'manufacturing process','pl':'proces produkcji','ru':'процесс производства','uk':'процес виробництва'}
   stage={'en':'production method materials equipment','pl':'metoda produkcji materiały urządzenia','ru':'способ производства материалы оборудование','uk':'спосіб виробництва матеріали обладнання'}
   if made and core:
-   queries.insert(0,(' '.join(core)+' '+suffix[lang],8));queries.append((' '.join(core)+' '+stage[lang],8))
+   subject=' '.join(core)
+   if lang=='en':queries.insert(0,(subject+' making',8))
+   else:queries.append((subject+' '+stage[lang],8))
+   queries.insert(0,(subject+' '+suffix[lang],8))
   hits=[];seen=set()
   for query,limit in ([] if native_title else queries):
    q=urllib.parse.urlencode({'action':'query','list':'search','srsearch':query,'srlimit':str(limit),'srnamespace':'0','format':'json','formatversion':'2'})
@@ -819,7 +822,8 @@ def source_slots(sources,topic,count,lang='en',duration_s=None):
    return sorted(chosen,key=lambda x:(max((stage_order[action] for action in visual_actions(x['text']) if action in stage_order),default=0),x['source_index'],x['source_position']))
   return sorted(chosen,key=lambda x:(0 if definition and x['source_index']==definition_index else 1,x['source_index'],x['source_position']))
 def source_cache_key(topic,lang):
- return 'wikipedia-v14|'+lang+'|'+topic
+ version='v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
+ return 'wikipedia-'+version+'|'+lang+'|'+topic
 
 MANUFACTURING_BRIEF=re.compile(r'^(?:(?:работа\s+на|робота\s+на|работа\s+в|робота\s+у)\s+)?(?:производств\w*|виробництв\w*|изготовлен\w*|виготовлен\w*)\s+(.+)$',re.I)
 MANUFACTURING_EN=r'\b(?:manufactur\w*|produc\w*|fabricat\w*|build\w*|built|construct\w*|assembl\w*|mak(?:e|es|ing))\b'
@@ -1129,6 +1133,36 @@ def commons_search(query,limit=20):
  params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'generator':'search','gsrsearch':query+' filetype:bitmap','gsrnamespace':6,'gsrlimit':max(1,min(50,int(limit)))})
  data=cache_fetch('commons-v4|'+str(limit)+'|'+query,lambda:http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=25))
  return commons_photo_candidates(data,query)
+
+def indexed_commons_titles(results):
+ titles={}
+ for result in results:
+  try:url=urllib.parse.urlsplit(result.get('url',''))
+  except ValueError:continue
+  if url.scheme!='https' or url.netloc!='commons.wikimedia.org' or not url.path.startswith('/wiki/'):continue
+  title=urllib.parse.unquote(url.path[6:]).replace('_',' ')
+  if not re.fullmatch(r'File:[^|#\[\]\x00-\x1f]{1,240}\.(?:jpe?g|png|webp)',title,re.I):continue
+  titles.setdefault(title,None)
+  if len(titles)>=12:break
+ return list(titles)
+
+def indexed_commons_photos(queries):
+ titles={}
+ for query in queries:
+  def retrieve():
+   params=urllib.parse.urlencode({'q':'site:commons.wikimedia.org/wiki/File: '+query,'format':'json','language':'en'})
+   return indexed_commons_titles(http_json('http://searxng:8080/search?'+params,timeout=8).get('results',[]))
+  for title in cache_fetch('indexed-commons-titles-v1|'+query,retrieve):
+   titles.setdefault(title,query)
+ if not titles:return []
+ params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'titles':'|'.join(titles),'redirects':1})
+ data=cache_fetch('indexed-commons-files-v1|'+'|'.join(titles),lambda:http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=12))
+ # The web index supplies filenames. Commons supplies the attribution,
+ # description and image URLs used by the existing verification pipeline.
+ photos=commons_photo_candidates(data,'web index')
+ for photo in photos:
+  if photo['depiction'] in titles:photo['query']=titles[photo['depiction']]
+ return photos
 
 def article_photo_candidates(source):
  url=urllib.parse.urlsplit(source['url']);revision=source.get('revision_id')
@@ -2343,10 +2377,25 @@ def execute_job(jid):
   if job.get('status')!='ready':update(jid,status='failed',stage='failed',progress=100,message='Worker stopped',error=scrub_error(error))
 
 def prepare_visuals(jid,sources,topic,lang,duration,slots):
- from storyboard import SceneUnavailable
- def supplement():
+ from storyboard import SceneUnavailable,query_plan
+ def supplement(beat=None,allow_index=True):
   if not sources:return False
-  try:return source_photo_supplement(sources[0])
+  try:
+   source=sources[0]
+   if source_photo_supplement(source):return True
+   if source.get('indexed_photos_attempted') or not allow_index or not slots[0].get('process_intent'):return False
+   scene_slots=slots if beat is None else [slots[beat]]
+   subject=(slots[0].get('topic_aliases') or [topic])[0]
+   queries=list(dict.fromkeys(query_plan(scene_slots)+visual_queries(subject,'en',scene_slots)))
+   queries=[query for query in queries if ':' not in query][:2]
+   if not queries:return False
+   source['indexed_photos_attempted']=True
+   added=False
+   for photo in indexed_commons_photos(queries):
+    key=(photo['provider'],photo['id'])
+    if key not in DISCOVERED_PHOTOS:
+     DISCOVERED_PHOTOS[key]=photo;added=True
+   return added
   except urllib.error.HTTPError as error:
    if error.code in {429,503}:raise ImageServiceError(error.code) from error
   except (OSError,ValueError):pass
@@ -2362,14 +2411,14 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
    if error.available<minimum:raise
    shot_count=error.available
   except ShotCapacityError:
-   if supplement():continue
+   if supplement(allow_index=shot_count<=minimum):continue
    if shot_count<=minimum:
     if last_unavailable is not None:raise last_unavailable
     raise
    shot_count=minimum
   except SceneUnavailable as error:
-   if supplement():continue
    available=getattr(error,'verified_in_beat',0);beat=getattr(error,'beat_index',None)
+   if supplement(beat):continue
    if available<2 or beat is None:raise
    old_cap=slots[beat].get('visual_shot_cap',duration*2//5)
    if available>=old_cap:raise
