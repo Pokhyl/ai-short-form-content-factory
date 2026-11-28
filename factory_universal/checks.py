@@ -1095,6 +1095,11 @@ def check():
   queries=[call.args[0] for call in search.call_args_list]
   assert len(queries)<=12 and 'incategory:"Papermaking"' in queries
   assert 'paper handmade' in queries and 'paper mould' in queries
+  assert len(app.SEARCH_QUERIES['commons'])<=10
+  cutting_slot={**process_slots[0],'text':'The worker cuts the sheet.'}
+  app.discover_photos('paper manufacturing','en',[cutting_slot],visual_rejections=1)
+  assert 'papermaking cutting slitting' in app.SEARCH_QUERIES['commons']
+  assert len(app.SEARCH_QUERIES['commons'])<=11
  capital={**city,'description':'administrative capital of a country'}
  assert storyboard.scene_intent('Born in the capital.',capital)['name']=='city context'
  ruin={**panorama,'alt':'A ruin of the former Panorama building','depiction':'File:Sample City panorama building.jpg'}
@@ -1253,6 +1258,8 @@ def check():
     return fits if budget==duration-1.5 else short
    with patch.object(app,'source_overview_mode',return_value=True),patch.object(app,'plan_script',side_effect=candidate),patch.object(app,'natural_duration_ms',side_effect=lambda text,language:duration*(950 if text==fits[0]['text'] else 780)):
     assert app.distinct_narration_plan([], 'topic',lang,duration,duration,seen,1)==(fits,duration-1.5)
+   with patch.object(app,'source_overview_mode',return_value=True),patch.object(app,'plan_script',return_value=short),patch.object(app,'natural_duration_ms',return_value=duration*600):
+    assert app.distinct_narration_plan([], 'topic',lang,duration,duration,seen,1,minimum_estimate=duration*750)==([],duration)
  # Recorded native UK timings: character-only calibration misses number-rich text.
  # Predict two held-out complete recordings using only the first completed sample.
  calibration=(526,51025,35136)

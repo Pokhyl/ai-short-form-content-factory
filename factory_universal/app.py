@@ -1502,7 +1502,7 @@ def photographic_metadata(p,painting_scene=False):
  if re.search(r'\bfig(?:ure)?[. ]+\s*\d+\b',p.get('depiction',''),re.I):return False
  return not re.search(r'\.svg\b|\b(?:logos?|wordmarks?|icons?|calendars?|scrapbooks?|advertisements?|advertising banners?|promotional graphics?|flyers?|fliers?|brochures?|signatures?|autographs?|handwriting|diagrams?|charts?|graphs?|graphique|caricatures?|cartoons?|source code|maps?|mapa|mapy|plan|карта|мапа|document|letterhead|billhead|invoice|certificate|patent|schematic|collage|montage|topographic map|drawing|illustration|woodcut|engraving|lithograph|painting|poster|computer.generated|CGI|artist[’\x27]?s? (?:impression|concept|rendering)|(?:3d|3-d|3 d) (?:render\w*|model\w*)|digital art\w*|ai.generated|wykres|schemat|rysunek|график|схема|діаграма|малюнок)\b',text,re.I)
 
-def discover_photos(topic,lang,slots):
+def discover_photos(topic,lang,slots,visual_rejections=0):
  pool=dict(DISCOVERED_PHOTOS);errors=[]
  profile=slots[0].get('entity_profile',{}) if slots else {}
  aliases=list(dict.fromkeys(alias for slot in slots for alias in slot.get('topic_aliases',[])))
@@ -1582,6 +1582,11 @@ def discover_photos(topic,lang,slots):
   dated_queries.append(f'{topic} {century}{suffix} century')
  if (catalog_queries or dated_queries) and not (scene_queries or slots[0].get('process_intent')):
   queries=list(dict.fromkeys(queries[:1]+catalog_queries+dated_queries+queries[1:]))[:commons_limit]
+ if slots and slots[0].get('process_intent'):
+  # Leave part of the fixed budget for replacement scenes. The shared pool
+  # already contains the broad results used by earlier drafts.
+  commons_limit-=max(0,2-visual_rejections)
+  if visual_rejections:queries=list(dict.fromkeys(visual_queries(topic,lang,slots)+queries))
  for query in queries:
   key=query.casefold().strip()
   if key not in SEARCH_QUERIES['commons'] and len(SEARCH_QUERIES['commons'])>=commons_limit:continue
@@ -2228,7 +2233,7 @@ def narration_digest(lang,slots):
  spoken=selected_voice_request(lang,' '.join(slot['text'] for slot in slots))['input']['text']
  return hashlib.sha256(spoken.encode()).hexdigest()
 
-def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction):
+def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction,minimum_estimate=0):
  if source_overview_mode(sources):
   target=duration*950
   best=None;probed=set();digests=set()
@@ -2242,14 +2247,18 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
    if digest in seen or digest in digests:continue
    digests.add(digest)
    predicted=natural_duration_ms(' '.join(slot['text'] for slot in candidate),lang)
+   if predicted<minimum_estimate:continue
    error=abs(predicted-target)
    if error<=duration*15:return candidate,budget
    if best is None or error<best[0]:best=(error,candidate,budget)
   if best is not None:return best[1],best[2]
+  if minimum_estimate:return [],planning_seconds
  for step in [*range(17),*range(-1,-17,-1)]:
   budget=max(5,min(90,planning_seconds+direction*step*.25))
   candidate=plan_script(sources,topic,lang,budget,max_beats=duration//5,excluded_narrations=seen)
-  if candidate and narration_digest(lang,candidate) not in seen:return candidate,budget
+  if candidate and narration_digest(lang,candidate) not in seen and (
+      not minimum_estimate or natural_duration_ms(' '.join(slot['text'] for slot in candidate),lang)>=minimum_estimate):
+   return candidate,budget
  return [],planning_seconds
 
 def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen=(),direction=1):
@@ -2284,10 +2293,10 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
     for paragraph in source['text'].splitlines():
      for sentence in sentences(paragraph):
       if any(len(name)>=3 and phrase_in(name,sentence) for name in names) and sentence not in excluded:excluded.append(sentence)
-   if seen:
-    slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction)
-   else:
-    slots=plan_script(sources,topic,lang,planning_seconds,max_beats=duration//5)
+   minimum=duration*750 if manufacturing_intent(topic) else 0
+   slots=[] if seen else plan_script(sources,topic,lang,planning_seconds,max_beats=duration//5)
+   if seen or (minimum and (not slots or natural_duration_ms(' '.join(slot['text'] for slot in slots),lang)<minimum)):
+    slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction,minimum_estimate=minimum)
  raise ValueError('Scene planning exhausted its bounded source alternatives before synthesis')
 
 def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None):
@@ -2503,7 +2512,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
    if error.code in {429,503}:raise
   except (OSError,ValueError):pass
   sources[0]['article_media_loaded']=True
- candidates=discover_photos(media_topic,'en',slots)
+ visual_rejections=sum(len(source.get('visual_planning_rejections',[])) for source in sources)
+ candidates=discover_photos(media_topic,'en',slots,visual_rejections=visual_rejections)
  if sources[0].get('entity_profile',{}).get('kind')=='human':
   profile=sources[0]['entity_profile']
   portrait_queries={'haswbstatement:P180='+profile['id'],profile['name']+' incategory:"CC-BY-2.0" -intitle:Caricature -intitle:graph','intitle:"'+profile['name']+'" incategory:"CC-BY-4.0" -intitle:Caricature -intitle:graph'}
