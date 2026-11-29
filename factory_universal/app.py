@@ -973,6 +973,9 @@ def occupational_research(topic,lang,duration):
 def load_sources(topic,lang,duration=None):
  occupation=occupational_research(topic,lang,duration)
  if occupation:return occupation
+ return load_wikipedia_sources(topic,lang,duration)
+
+def load_wikipedia_sources(topic,lang,duration=None):
  current=ROOT/'cache'/(hashlib.sha256(source_cache_key(topic,lang).encode()).hexdigest()+'.json')
  try:
   sources=attach_native_aliases(relevant_sources(cache_fetch(source_cache_key(topic,lang),lambda:wikipedia(topic,lang)),topic,lang),lang)
@@ -1088,6 +1091,7 @@ def shot_beats(shot_count,beat_count):
  return [index*beat_count//shot_count for index in range(shot_count)]
 
 class ShotCapacityError(ValueError):pass
+class IllustratedNarrationUnavailable(ValueError):pass
 
 class PhotoPoolTooSmall(ShotCapacityError):
  def __init__(self,available,minimum):
@@ -1792,7 +1796,10 @@ def photo_score(p,slot,topic):
  if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
  if slot.get('occupation_scene'):
   actions=occupational_actions(slot['text'])
-  if actions and not set(actions)&set(occupational_actions(operation_metadata)):return -1
+  title=p.get('depiction','')
+  description=p.get('alt','').removeprefix(title).strip()
+  depicted=occupational_actions(title+' '+sentences(description)[0])
+  if actions and not set(actions)&set(depicted):return -1
  toy_pattern=r'\b(?:toys?|toy model|playset|Spielzeug|zabawk\w*|іграш\w*|игруш\w*)\b'
  if re.search(toy_pattern,p.get('depiction') or p.get('alt',''),re.I) and not re.search(toy_pattern,topic,re.I):return -1
  periods=artifact_scene_centuries(slot)
@@ -2348,10 +2355,15 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
    return candidate,budget
  return [],planning_seconds
 
+def scene_narration_floor(sources,topic,duration):
+ if manufacturing_intent(topic) or (sources and sources[0].get('source_type')=='government occupation'):
+  return duration*750
+ return 0
+
 def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen=(),direction=1):
  from storyboard import SceneUnavailable,phrase_in
  for planning_attempt in range(20):
-  if not slots:raise ValueError('No complete source narration with enough scene-matched media')
+  if not slots:raise IllustratedNarrationUnavailable('No complete source narration with enough scene-matched media')
   try:
    before_send(slots)
    return slots
@@ -2380,11 +2392,11 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
     for paragraph in source['text'].splitlines():
      for sentence in sentences(paragraph):
       if any(len(name)>=3 and phrase_in(name,sentence) for name in names) and sentence not in excluded:excluded.append(sentence)
-   minimum=duration*750 if manufacturing_intent(topic) else 0
+   minimum=scene_narration_floor(sources,topic,duration)
    slots=[] if seen else plan_script(sources,topic,lang,planning_seconds,max_beats=duration//5)
    if seen or (minimum and (not slots or natural_duration_ms(' '.join(slot['text'] for slot in slots),lang)<minimum)):
     slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction,minimum_estimate=minimum)
- raise ValueError('Scene planning exhausted its bounded source alternatives before synthesis')
+ raise IllustratedNarrationUnavailable('Scene planning exhausted its bounded source alternatives before synthesis')
 
 def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None):
  # Change complete source sentences after a measured miss, never the voice or playback rate.
@@ -2395,19 +2407,20 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
    slots=completed_plan
   elif seen and source_overview_mode(sources):
    slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction)
-   if not slots:raise ValueError('no different complete text fits the correction range; no duplicate synthesis')
+   if not slots:raise IllustratedNarrationUnavailable('no different complete text fits the correction range; no duplicate synthesis')
   else:
    slots=plan_script(sources,topic,lang,planning_seconds,max_beats=duration//5)
    if slots and narration_digest(lang,slots) in seen:
     slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction)
-    if not slots:raise ValueError('no different complete text fits the correction range; no duplicate synthesis')
-  if not slots or len(slots)>duration//5:raise ValueError('no complete source narration fits the natural speaking budget')
+    if not slots:raise IllustratedNarrationUnavailable('no different complete text fits the correction range; no duplicate synthesis')
+  if not slots or len(slots)>duration//5:raise IllustratedNarrationUnavailable('no complete source narration fits the natural speaking budget')
   if before_send is not None:
    slots=prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen,direction)
   script=' '.join(slot['text'] for slot in slots);spoken=selected_voice_request(lang,script)['input']['text'];identity=hashlib.sha256(spoken.encode()).hexdigest()
   measured_plan=completed_plan and identity==narration_digest(lang,completed_plan)
-  if manufacturing_intent(topic) and not measured_plan and natural_duration_ms(script,lang)<duration*750:
-   raise ValueError('Source-backed and illustrated narration is too short for the requested duration')
+  minimum=scene_narration_floor(sources,topic,duration)
+  if minimum and not measured_plan and natural_duration_ms(script,lang)<minimum:
+   raise IllustratedNarrationUnavailable('Source-backed and illustrated narration is too short for the requested duration')
   if identity in seen:raise ValueError('Duplicate narration prevented before synthesis')
   seen.add(identity)
   update(jid,stage='voice',progress=50,message='Creating narration with your selected '+lang.upper()+' voice; attempt '+str(attempt))
@@ -2756,7 +2769,24 @@ def run_job(jid):
    evidence_path=evidence_dir/('verified-input-'+text_hash[:16]+'.json')
    temporary=evidence_path.with_suffix('.tmp');temporary.write_text(json.dumps(evidence,ensure_ascii=False,indent=2));temporary.replace(evidence_path)
   before_send.job_id=jid
-  slots,mp3,audio_ms,speech_ms,slot_targets,voice_audit=prepare_selected_narration(sources,topic,lang,jid,duration,before_send=before_send)
+  from storyboard import SceneUnavailable
+  try:
+   narration=prepare_selected_narration(sources,topic,lang,jid,duration,before_send=before_send)
+  except (IllustratedNarrationUnavailable,ShotCapacityError,SceneUnavailable):
+   if sources[0].get('source_type')!='government occupation':raise
+   with connect() as db:
+    if db.execute('SELECT 1 FROM voice_attempts WHERE job_id=? LIMIT 1',(jid,)).fetchone():raise
+   alternatives=relevant_sources(load_wikipedia_sources(topic,lang,duration),topic,lang)
+   if not alternatives or subject_rejected(topic,lang,alternatives[0].get('entity_profile',{}).get('id')):raise
+   from occupational_sources import subject
+   primary=alternatives[0]
+   identity=[primary['title'],primary.get('visual_title',''),*primary.get('native_aliases',[])]
+   if not any(grounding_terms(subject(topic),lang)<=grounding_terms(name,lang) for name in identity):raise
+   sources=alternatives
+   SEARCH_QUERIES['commons'].clear()
+   update(jid,message='Checking another cited source for a complete illustrated scenario')
+   narration=prepare_selected_narration(sources,topic,lang,jid,duration,before_send=before_send)
+  slots,mp3,audio_ms,speech_ms,slot_targets,voice_audit=narration
   if visual_state.get('script')!=' '.join(slot['text'] for slot in slots):raise ValueError('prepared storyboard does not match the final narration')
   selected=visual_state['selected'];visual_rows=visual_state['visual_rows'];media_topic=visual_state['media_topic']
   visual_count=len(selected)

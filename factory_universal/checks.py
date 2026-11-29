@@ -16,6 +16,7 @@ def check():
              'text':paragraph,'source_type':'government occupation','authors':'U.S. Bureau of Labor Statistics',
              'license':'Public domain','license_url':'https://www.bls.gov/ooh/about/disclaimer.htm','source_sha256':'digest'}
  assert app.source_overview_mode([occupation])
+ assert app.scene_narration_floor([occupation],'What do woodworkers do?',30)==22500
  credits=app.output_credits([occupation],[])['text'][0]
  assert credits['authors']==occupation['authors'] and credits['license']=='Public domain'
  assert app.beat_source({'source_sentence':paragraph,'source_position':0},occupation)['source_sha256']=='digest'
@@ -24,7 +25,25 @@ def check():
  active={**apron,'depiction':'File:Woodworkers cutting timber.jpg','alt':'Woodworkers saw wooden parts at a bench.'}
  assert app.photo_score(apron,scene,'Woodworkers')<0
  assert app.photo_score(active,scene,'Woodworkers')>=0
+ archive={**apron,'depiction':'File:Woodworkers department.jpg',
+          'alt':'The workshop staff pose for a photograph. The company later began sawing timber.'}
+ assert app.photo_score(archive,scene,'Woodworkers')<0
  assert app.occupational_actions('Bakers mix ingredients and bake bread.')==['mix','bake']
+ from unittest.mock import patch
+ wikipedia_occupation={'title':'Woodworkers','text':paragraph,'url':'https://en.wikipedia.org/wiki/Woodworker'}
+ failure=app.IllustratedNarrationUnavailable('Missing suitable photographs')
+ for recorded_attempt in (None,(1,)):
+  with patch.object(app,'get_job',return_value={'topic':'What do woodworkers do?','language':'en','duration_s':15}), \
+       patch.object(app,'google_connection_status',return_value={'ready':True}),patch.object(app,'update'), \
+       patch.object(app,'load_sources',return_value=[occupation]),patch.object(app,'plan_script',return_value=[{'text':paragraph}]), \
+       patch.object(app,'subject_rejected',return_value=False),patch.object(app,'connect') as db, \
+       patch.object(app,'load_wikipedia_sources',return_value=[wikipedia_occupation]) as alternate, \
+       patch.object(app,'prepare_selected_narration',side_effect=[failure,failure]) as prepare, \
+       patch.object(app,'SEARCH_QUERIES',{'stock':set(),'commons':set()}),patch.object(app.shutil,'rmtree'):
+   db.return_value.__enter__.return_value.execute.return_value.fetchone.return_value=recorded_attempt
+   app.run_job('fixture-occupational-source-fallback')
+   assert prepare.call_count==(1 if recorded_attempt else 2)
+   assert alternate.call_count==(0 if recorded_attempt else 1)
  indexed_results=[
   {'url':'https://commons.wikimedia.org/wiki/File%3AWorking_with_wood.jpg','content':'Unused search excerpt'},
   {'url':'https://commons.wikimedia.org/wiki/File:Working_with_wood.jpg'},
