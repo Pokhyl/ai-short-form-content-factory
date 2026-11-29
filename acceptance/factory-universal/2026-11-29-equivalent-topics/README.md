@@ -15,3 +15,9 @@ The runtime suite passed. The earlier staged English paper job `70124920-6479-42
 | Warszawa, PL15, `52c46039-d61e-4b5f-91a0-652ae2d8ae50` | 15.000 s and 450 frames. The six inspected shots give city context. Contemporary views accompany the historical royal-election caption. |
 
 Results are in `/tmp/factory-equivalent-topics.Qt5Fdr`. Listening approval is pending. Coverage for brand-new or narrowly qualified requests remains dependent on source and photo availability.
+
+## Production verification
+
+The built image passed the runtime, alignment and FFmpeg suites. Studio deployed from `707b757` with an empty queue. Only the application service was recreated. All eight runtime file hashes matched the checkout. Health recovered after a transient 502 during restart.
+
+A new public request `f16cf2e1-7570-4111-a937-8f71710df32b` reached ready with an English 30.000-second MP4, 900 frames and 12 photos. Its bytes matched the inspected staged output. The public video byte-range, credits and manifest routes all responded successfully. The run reused the selected native recording and sent zero new synthesis requests.

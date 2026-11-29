@@ -1,4 +1,8 @@
-# Current Studio release — 2026-11-27
+# Current Studio release — 2026-11-29
+
+Studio runs the application from `707b757`. Equivalent manufacturing briefs for a verified subject can reuse source-checked narration plans and photos that pass the current scene checks. The public English `Paper manufacturing` request produced the same reviewed 30-second MP4 as the staged test. Ukrainian ceramics and Polish Warsaw completed staged controls. See [the equivalent request release evidence](../acceptance/factory-universal/2026-11-29-equivalent-topics/README.md).
+
+# Earlier Studio release — 2026-11-27
 
 Studio runs `6e82a12`. Repeated manufacturing jobs can prioritize previously verified photos for an identical caption and source revision after refreshing license metadata. Sourced operating equipment can support manufacturing imagery. Kiln firing and decoration have separate discovery and verification. The shared native narration window allows a 200 ms margin below 90% coverage. See [the process media and timing evidence](../acceptance/factory-universal/2026-11-26-process-media/README.md).
 
