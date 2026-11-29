@@ -8,6 +8,7 @@ WORKDIR /app
 COPY app.py /app/app.py
 COPY storyboard.py /app/storyboard.py
 COPY source_translation.py /app/source_translation.py
+COPY occupational_sources.py /app/occupational_sources.py
 COPY photo_duplicates.py /app/photo_duplicates.py
 COPY renderer.py /app/renderer.py
 COPY alignment_core.py /app/alignment_core.py

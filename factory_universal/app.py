@@ -22,7 +22,7 @@ POOL=ThreadPoolExecutor(max_workers=1)
 
 def implementation_hashes():
  base=Path(__file__).parent
- return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py')}
+ return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py')}
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def connect():
@@ -637,7 +637,7 @@ def narrative_focus(sources,topic,lang):
  return focus
 
 def source_overview_mode(sources):
- return bool(sources and sources[0].get('entity_profile',{}).get('id')) or any(source.get('source_type')=='structured definition' for source in sources)
+ return bool(sources and sources[0].get('entity_profile',{}).get('id')) or any(source.get('source_type') in {'structured definition','government occupation'} for source in sources)
 
 def biography_signal(text):
  # Prefer work and achievements over incidental short family anecdotes.
@@ -944,7 +944,35 @@ def translated_research_sources(topic,lang,duration=None):
    return sources
  return []
 
+def occupational_research(topic,lang,duration):
+ from occupational_sources import article,catalog,subject
+ requested=subject(topic) if lang=='en' else ''
+ if not requested:return []
+ def parse_paragraphs(html):
+  parser=WikiHTML('en',paragraphs_only=True)
+  parser.feed(html)
+  return parser.text()
+ try:
+  matches=cache_fetch('bls-occupation-index-v1',catalog).get(requested,{})
+  if len(matches)!=1:return []
+  path,label=next(iter(matches.items()))
+  source=cache_fetch('bls-duties-v1|'+path,lambda:article(path,label,parse_paragraphs))
+ except urllib.error.HTTPError as error:
+  if error.code==429:raise ValueError('Occupational handbook temporarily rate-limited (HTTP 429)') from error
+  return []
+ except (OSError,ValueError):return []
+ if not source:return []
+ source={**source,'visual_title':label,'entity_profile':{'kind':'concept','name':label,
+         'visual_vocabulary':sorted(set(tokens(label+' '+source['text'][:1800])))}}
+ # Catalog aliases can identify a broad family. Use the official title in
+ # planning only when it contains the complete requested occupation.
+ if not grounding_terms(requested,'en')<=grounding_terms(source['title'],'en'):return []
+ if duration and not plan_script([source],topic,lang,duration):return []
+ return [source]
+
 def load_sources(topic,lang,duration=None):
+ occupation=occupational_research(topic,lang,duration)
+ if occupation:return occupation
  current=ROOT/'cache'/(hashlib.sha256(source_cache_key(topic,lang).encode()).hexdigest()+'.json')
  try:
   sources=attach_native_aliases(relevant_sources(cache_fetch(source_cache_key(topic,lang),lambda:wikipedia(topic,lang)),topic,lang),lang)
@@ -1125,6 +1153,8 @@ def output_credits(sources,visuals):
  for source in sources:
   structured=source.get('source_type')=='structured definition'
   text.append({'title':source['title'],'source_url':source.get('revision_url') or source['url'],'authors':'Wikidata contributors' if structured else 'Wikipedia contributors','license':'CC0' if structured else 'CC BY-SA 4.0','license_url':'https://creativecommons.org/publicdomain/zero/1.0/' if structured else OUTPUT_LICENSE['url'],'changes':'Selected source excerpts; parentheses and punctuation may be normalized; narrated and captioned.'})
+  if source.get('source_type')=='government occupation':
+   text[-1].update({key:source[key] for key in ('authors','license','license_url','source_sha256')})
   if source.get('translation_model'):text[-1]['changes']='Selected source sentences, machine-translated, narrated and captioned.'
  media=[{'title':row.get('depiction') or row['alt'],'author':row['creator'],'source_url':row['source_url'],'license':row['license'],'license_url':row.get('license_url'),'changes':row.get('changes','Resized and captioned.')} for row in visuals]
  return {'adaptation_license':OUTPUT_LICENSE,'text':text,'media':media,'scope':'Factory contributions to this video adaptation; original component licence notices remain applicable.'}
@@ -1573,6 +1603,9 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   queries=([name+' panorama incategory:"CC-BY-3.0"']+details+[name+' panorama incategory:"CC-BY-4.0"'])[:8]
  if profile.get('kind')=='concept' and slots and not slots[0].get('process_intent'):
   queries=([('incategory:"'+profile['commons_category']+'"')] if profile.get('commons_category') else [])+[topic+' photograph',topic]
+ if slots and slots[0].get('occupation_scene'):
+  operations=list(dict.fromkeys(action for slot in slots for action in occupational_actions(slot['text'])))
+  queries=[topic+' '+OCCUPATIONAL_ACTIONS[action][1] for action in operations]+[topic+' at work',*queries]
  if insect_subject(profile):
   details=list(dict.fromkeys(feature for slot in slots for feature in slot.get('insect_features',[])))
   queries=[topic+' '+feature for feature in details]+queries
@@ -1588,7 +1621,8 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
  scene_queries=query_plan(slots)
  if scene_queries:queries=list(dict.fromkeys(queries[:8 if volcanic_subject(profile) else 2]+scene_queries))[:48]
  commons_limit=3
- if scene_queries:commons_limit=48
+ if slots and slots[0].get('occupation_scene'):commons_limit=8
+ elif scene_queries:commons_limit=48
  elif slots and slots[0].get('process_intent'):commons_limit=12
  elif named_place_subject(profile) or insect_subject(profile) or volcanic_subject(profile):commons_limit=8
  elif slots and slots[0].get('source_driven') and slots[0].get('requested_shots',0)>=18:
@@ -1706,6 +1740,18 @@ def continuous_process(slot):
  if not slot.get('process_intent'):return ()
  return tuple(name for name,(caption,_,_) in CONTINUOUS_PROCESS.items() if re.search(caption,slot['text'],re.I))
 
+OCCUPATIONAL_ACTIONS={
+ 'cut':(r'\b(?:cut(?:s|ting)?|saw(?:s|ing|ed)?|trim(?:s|ming|med)?)\b','cutting'),
+ 'shape':(r'\b(?:shap(?:e|es|ing|ed)|carv(?:e|es|ing|ed)|planing|turning wood)\b','shaping'),
+ 'measure':(r'\b(?:verif(?:y|ies|ying) dimensions|measur(?:e|es|ing|ed)|calipers?)\b','measuring'),
+ 'mix':(r'\b(?:mix(?:es|ing|ed)?|knead(?:s|ing|ed)?|stirr(?:ing|ed))\b','mixing'),
+ 'bake':(r'\b(?:bak(?:e|es|ing|ed)|putting (?:bread|trays?) in an? oven)\b','oven'),
+ 'assemble':(r'\b(?:assembl(?:e|es|ing|ed)|connect(?:s|ing|ed) (?:the )?parts|attach(?:es|ing|ed))\b','assembly'),
+}
+
+def occupational_actions(text):
+ return [name for name,(pattern,_) in OCCUPATIONAL_ACTIONS.items() if re.search(pattern,text,re.I)]
+
 
 def visual_competitors(topic,candidates):
  core=topic_terms(topic,'en');generic={'energy','power','system','process','technology','science','history','type','method','production','manufacturing'}
@@ -1744,6 +1790,9 @@ def photo_score(p,slot,topic):
  if not photographic_metadata(p,painting_scene):return -1
  operation_metadata=p.get('depiction','')+' '+p.get('alt','')[:950]
  if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
+ if slot.get('occupation_scene'):
+  actions=occupational_actions(slot['text'])
+  if actions and not set(actions)&set(occupational_actions(operation_metadata)):return -1
  toy_pattern=r'\b(?:toys?|toy model|playset|Spielzeug|zabawk\w*|іграш\w*|игруш\w*)\b'
  if re.search(toy_pattern,p.get('depiction') or p.get('alt',''),re.I) and not re.search(toy_pattern,topic,re.I):return -1
  periods=artifact_scene_centuries(slot)
@@ -1925,6 +1974,12 @@ def pixel_check(raw,topic,slot,candidate=None):
    if re.search(r'\b(?:planet|moon|satellite)\b',profile.get('visual_description',''),re.I):
     positive+=['A photograph of the rocky surface of '+name+' taken by a rover.','An orbital photograph of the surface of '+name+'.']
    return get_pixel_verifier().check(raw,name,set(),'',[],name,extra_positives=positive,extra_negatives=['A photograph of a spacecraft being built in a laboratory.','A person wearing an astronaut costume on Earth.','A collage of multiple labeled satellite images.','A topographic map with a color legend.','A small irregular moon or asteroid above a planet.','An artists concept or simulated view of a planet.'])
+  if slot.get('occupation_scene'):
+   subject=profile['name']
+   actions=occupational_actions(slot['text'])
+   positive=['A photograph of '+subject.lower()+' '+OCCUPATIONAL_ACTIONS[action][1]+' at work.' for action in actions]
+   return get_pixel_verifier().check(raw,subject,set(),slot['text'],[],topic,extra_positives=positive,
+      extra_negatives=['Unused tools on a table.','A portrait in work clothes without the person performing a task.'])
   if slot.get('process_intent'):
    actions=scene_actions(slot['text'])
    subject=slot.get('general_process_material') if actions&{'fire','decorate'} else ''
@@ -1953,6 +2008,7 @@ def photo_audit_context(topic,slot):
           'source_driven':slot.get('source_driven'),'process_intent':slot.get('process_intent'),'language':slot.get('language'),
           'features':{key:slot.get(key) for key in ('place_features','insect_features','volcanic_features')}}
  if not target and (slot.get('process_intent') or not slot.get('source_driven')):context['caption']=slot['text']
+ if slot.get('occupation_scene'):context['occupation_caption']=slot['text']
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
  if slot.get('general_process_material'):context['process_material']=slot['general_process_material']
  return hashlib.sha256(json.dumps(context,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -2510,6 +2566,7 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
   if len(terms)==1:material=next(iter(terms))
  for slot in slots:
   slot['language']=lang;slot['entity_profile']=sources[0].get('entity_profile',{});slot['source_driven']=source_overview_mode(sources);slot['requested_shots']=duration*2//5
+  if sources[slot['source_index']].get('source_type')=='government occupation':slot['occupation_scene']=True
   if slot.get('process_intent'):
    slot['general_process_subject']=general_process
    slot['general_process_material']=material
@@ -2646,7 +2703,11 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
 def beat_source(slot,source):
  span=slot['source_sentence'];start=slot['source_position']
  if not source.get('translation_model'):
-  return {'source_span':span,'source_start':start}
+  proof={'source_span':span,'source_start':start}
+  if source.get('source_sha256'):
+   if start<0 or source['text'][start:start+len(span)]!=span:raise ValueError('Narration lost its occupational source passage')
+   proof['source_sha256']=source['source_sha256']
+  return proof
  evidence=source['translated_spans'].get(str(start))
  if not evidence or evidence['translated_span']!=span:
   raise ValueError('Translated narration lost its original source sentence')

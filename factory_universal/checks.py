@@ -2,6 +2,29 @@ import app
 import storyboard
 
 def check():
+ from occupational_sources import Catalog,subject
+ index=Catalog()
+ index.feed('<a href="/ooh/production/woodworkers.htm">Woodworkers</a>'
+            '<a href="https://bogus.example/ooh/production/woodworkers.htm">Woodworkers</a>'
+            '<a href="/ooh/production/woodworkers.htm#tab-3">Training</a>')
+ assert index.entries=={'woodworkers':{'/ooh/production/woodworkers.htm':'Woodworkers'}}
+ assert subject('What do woodworkers do?')=='woodworkers'
+ assert subject('Job duties of boat builders in Gdańsk')=='boat builders in gdańsk'
+ assert subject('Woodworking history')==''
+ paragraph='Woodworkers assemble cabinets with fasteners.'
+ occupation={'title':'Woodworkers','url':'https://www.bls.gov/ooh/production/woodworkers.htm',
+             'text':paragraph,'source_type':'government occupation','authors':'U.S. Bureau of Labor Statistics',
+             'license':'Public domain','license_url':'https://www.bls.gov/ooh/about/disclaimer.htm','source_sha256':'digest'}
+ assert app.source_overview_mode([occupation])
+ credits=app.output_credits([occupation],[])['text'][0]
+ assert credits['authors']==occupation['authors'] and credits['license']=='Public domain'
+ assert app.beat_source({'source_sentence':paragraph,'source_position':0},occupation)['source_sha256']=='digest'
+ scene={'text':'Operators cut and shape wooden parts.','occupation_scene':True}
+ apron={'depiction':'File:Woodworkers apron.jpg','alt':'A woodworker in an apron.','width':1200,'height':1200}
+ active={**apron,'depiction':'File:Woodworkers cutting timber.jpg','alt':'Woodworkers saw wooden parts at a bench.'}
+ assert app.photo_score(apron,scene,'Woodworkers')<0
+ assert app.photo_score(active,scene,'Woodworkers')>=0
+ assert app.occupational_actions('Bakers mix ingredients and bake bread.')==['mix','bake']
  indexed_results=[
   {'url':'https://commons.wikimedia.org/wiki/File%3AWorking_with_wood.jpg','content':'Unused search excerpt'},
   {'url':'https://commons.wikimedia.org/wiki/File:Working_with_wood.jpg'},
