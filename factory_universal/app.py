@@ -100,6 +100,26 @@ def topic_terms(text,lang):
 def manufacturing_intent(text):
  return bool(re.search(r'\b(?:make|made|making|manufactur\w*|produc\w*|fabricat\w*|build|create|zrobi\w*|produk\w*|wytwarz\w*|powstaj\w*|изготов\w*|производ\w*|виробля\w*|виробниц\w*|виготов\w*)\b',text,re.I))
 
+def manufacturing_subject(topic,lang):
+ # Strip only recognized wrappers. Keep qualifiers, negation and word order.
+ wrappers={
+  'en':r'how (.+) (?:is|are) made|(?:manufacturing|production) of (.+)|(.+) (?:manufacturing|production)',
+  'pl':r'(?:produkcja|wytwarzanie) (.+)',
+  'ru':r'(?:производство|изготовление) (.+)',
+  'uk':r'(?:виробництво|виготовлення) (.+)',
+ }
+ match=re.fullmatch(wrappers[lang],' '.join(source_title_key(topic).rstrip('?').split()))
+ return next(group for group in match.groups() if group) if match else ''
+
+def prior_ready_jobs(topic,lang,duration,entity):
+ subject=manufacturing_subject(topic,lang) if entity else ''
+ with connect() as db:
+  rows=db.execute("""SELECT topic,manifest,review_status,review_note FROM jobs
+      WHERE language=? AND duration_s=? AND status='ready' AND manifest IS NOT NULL
+      AND (topic=? OR (?!='' AND json_extract(manifest,'$.resolved_entity_id')=?))
+      ORDER BY (topic=?) DESC, created_at DESC""",(lang,duration,topic,subject,entity,topic)).fetchall()
+ return [row for row in rows if row['topic']==topic or manufacturing_subject(row['topic'],lang)==subject][:12]
+
 LEGAL_OUTCOME=re.compile(r'\b(?:death sentence|life imprisonment|sentenced to|prison sentence|'
                          r'kara (?:śmierci|pozbawienia wolności)|skazan\w* na|'
                          r'позбавлен\w* волі|лишени\w* свободы|до розстрілу|к расстрелу|'
@@ -1201,16 +1221,27 @@ def previous_scene_photos(job,slots,sources):
  keys={(slot['text'],sources[slot['source_index']]['url'],sources[slot['source_index']].get('revision_url')) for slot in slots}
  keys={key for key in keys if key[2]}
  if not keys:return
- with connect() as db:
-  rows=db.execute("SELECT manifest FROM jobs WHERE topic=? AND language=? AND duration_s=? AND status='ready' AND COALESCE(review_status,'pending')!='changes_requested' ORDER BY created_at DESC LIMIT 4",
-                  (job['topic'],job['language'],job['duration_s'])).fetchall()
+ entity=sources[0].get('entity_profile',{}).get('id')
+ rows=prior_ready_jobs(job['topic'],job['language'],job['duration_s'],entity)
+ rows=[row for row in rows if row['review_status']!='changes_requested'][:8]
+ current={}
+ for slot in slots:
+  source=sources[slot['source_index']]
+  span=slot.get('source_sentence');start=slot.get('source_position',-1)
+  if source.get('revision_url') and span and start>=0 and source.get('text','')[start:start+len(span)]==span:
+   current[(slot['text'],source['url'],span)]=source['revision_url']
  matches={}
  for row in rows:
   previous=json.loads(row['manifest'] or '{}')
   revisions={source['url']:source.get('revision_url') for source in previous.get('sources',[])}
+  same_request=row['topic']==job['topic']
+  spans={(beat['caption'],beat['source_url']):beat.get('source_span') for beat in previous.get('beats',[])}
   for photo in previous.get('visuals',[]):
    source=photo.get('source_article')
-   key=(photo.get('caption'),source,revisions.get(source))
+   caption=photo.get('caption')
+   revision=revisions.get(source)
+   if revision and not same_request:revision=current.get((caption,source,spans.get((caption,source))))
+   key=(caption,source,revision)
    pageid=str(photo.get('provider_id',''))
    if key in keys and photo.get('provider')=='commons' and re.fullmatch(r'[1-9]\d*',pageid):
     matches.setdefault(pageid,set()).add(key)
@@ -2193,11 +2224,11 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
  entity=sources[0].get('entity_profile',{}).get('id') if sources else None
  if not entity:return None
  try:
-  with connect() as db:rows=db.execute("SELECT manifest,review_status,review_note FROM jobs WHERE topic=? AND language=? AND duration_s=? AND status='ready' AND manifest IS NOT NULL ORDER BY created_at DESC LIMIT 12",(topic,lang,duration)).fetchall()
+  rows=prior_ready_jobs(topic,lang,duration,entity)
  except sqlite3.OperationalError:return None
  low,high=natural_voice_window(duration)
  for row in rows:
-  if row['review_status']=='changes_requested' and not (row['review_note'] or '').casefold().startswith('assistant frame'):continue
+  if row['review_status']=='changes_requested' and (row['topic']!=topic or not (row['review_note'] or '').casefold().startswith('assistant frame')):continue
   previous=json.loads(row['manifest']);voice=previous.get('narration',{})
   if previous.get('resolved_entity_id')!=entity or voice.get('voice')!=SELECTED_VOICES[lang][1] or not low<=voice.get('audio_duration_ms',0)<=high or voice.get('audio_tempo_factor')!=1.0:continue
   slots=[];valid=True

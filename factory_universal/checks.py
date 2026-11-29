@@ -1062,7 +1062,8 @@ def check():
   {'source_article':proof_url,'caption':'Different caption.','provider':'commons','provider_id':'456'}]}
  with patch.object(app,'connect') as db,patch.object(app,'cache_fetch',return_value={}) as cached, \
       patch.object(app,'commons_photo_candidates',return_value=[{**wheel_photo,'id':'123'}]),patch.object(app,'DISCOVERED_PHOTOS',{}):
-  db.return_value.__enter__.return_value.execute.return_value.fetchall.return_value=[{'manifest':json.dumps(proof_manifest)}]
+  db.return_value.__enter__.return_value.execute.return_value.fetchall.return_value=[
+   {'topic':proof_job['topic'],'manifest':json.dumps(proof_manifest),'review_status':'pending'}]
   app.previous_scene_photos(proof_job,[proof_slot],[{'url':proof_url,'revision_url':proof_rev+'4'}])
   cached.assert_not_called()
   app.previous_scene_photos(proof_job,[proof_slot],[{'url':proof_url,'revision_url':proof_rev}])
@@ -1070,6 +1071,22 @@ def check():
   prioritized=app.DISCOVERED_PHOTOS[('commons','123')]
   assert app.photo_score(prioritized,{**wheel_slot,'previous_scene_key':(proof_slot['text'],proof_url,proof_rev)},'Ceramics')>app.photo_score(wheel_photo,wheel_slot,'Ceramics')
   assert app.photo_score({**prioritized,'alt':'An idle machine.'},wheel_slot,'Ceramics')<0
+ assert app.manufacturing_subject('How paper is made?','en')==app.manufacturing_subject('Paper manufacturing','en')=='paper'
+ assert app.manufacturing_subject('Paper manufacturing without additives','en')==''
+ assert app.manufacturing_subject('How recycled paper is made','en')=='recycled paper'
+ assert app.manufacturing_subject('Виготовлення скла','uk')==app.manufacturing_subject('Виробництво скла','uk')=='скла'
+ alias_job={'topic':'Виробництво кераміки','language':'uk','duration_s':30}
+ alias_slot={**proof_slot,'source_sentence':proof_slot['text'],'source_position':0}
+ alias_source={'url':proof_url,'revision_url':proof_rev+'4','text':proof_slot['text'],'entity_profile':{'id':'Q123'}}
+ proof_manifest['beats']=[{'caption':alias_slot['text'],'source_url':proof_url,'source_span':alias_slot['source_sentence']}]
+ with patch.object(app,'connect') as db,patch.object(app,'cache_fetch',return_value={}) as cached, \
+      patch.object(app,'commons_photo_candidates',return_value=[{**wheel_photo,'id':'123'}]),patch.object(app,'DISCOVERED_PHOTOS',{}):
+  db.return_value.__enter__.return_value.execute.return_value.fetchall.return_value=[
+   {'topic':'Виготовлення кераміки','manifest':json.dumps(proof_manifest),'review_status':'pending'}]
+  app.previous_scene_photos(alias_job,[alias_slot],[{**alias_source,'text':'Оновлена стаття.'}])
+  cached.assert_not_called()
+  app.previous_scene_photos(alias_job,[alias_slot],[alias_source])
+  assert app.DISCOVERED_PHOTOS[('commons','123')]['previous_scene_keys']==[(alias_slot['text'],proof_url,proof_rev+'4')]
  modern={'title':'Ceramics','text':'Ceramics are made from clay and fired in a kiln.'}
  ancient={'title':'Ancient ceramics manufacturing','text':modern['text']}
  assert app.relevant_sources([ancient,modern],'Ceramics manufacturing','en')[0]==modern
