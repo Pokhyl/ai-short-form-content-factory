@@ -708,6 +708,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None):
   scope=identifier_scope(sources,topic,lang)
   translated_focus=(scope-{'company'}) if sources and sources[0].get('translation_model') else set()
   process_intent=manufacturing_intent(topic)
+  duties_only=bool(sources and sources[0].get('occupational_duties_only'))
   focus=set() if process_intent else narrative_focus(sources,topic,lang)
   bottle_words=grounding_terms('bottle bottles бутылка пляшка пляшки butelka butelki',lang)
   container_words=grounding_terms('container containers packaging jar pojemnik pojemniki opakowanie тара контейнер контейнери',lang)
@@ -739,7 +740,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None):
   if definition:
    original_definition=source_spans.get((definition_index,definition),definition)
    if (process_intent and not all(process_scene_supported(unit) for unit in sentences(definition))
-       or incidental_material_behavior(definition,topic)
+       or incidental_material_behavior(definition,topic) or (duties_only and occupational_requirements(definition))
        or any(excluded in original_definition for excluded in sources[definition_index].get('excluded_visual_sentences',[]))):
     definition_index=None;definition=None
   if definition:
@@ -763,6 +764,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None):
      source_position=paragraph_start+paragraph.find(original_sentence)
      if foreign_name_catalogue(sentence,lang,topic):continue
      if any(excluded in original_sentence for excluded in src.get('excluded_visual_sentences',[])):continue
+     if duties_only and occupational_requirements(sentence):continue
      if incidental_place_event(sentence,topic,sources[0].get('entity_profile',{})) or incidental_manufacturing_history(sentence,topic) or incidental_material_behavior(sentence,topic):continue
      if human:sentence=retain_named_model_asides(sentence)
      if human or definition:sentence=omit_parenthetical_asides(sentence)
@@ -1751,7 +1753,14 @@ OCCUPATIONAL_ACTIONS={
  'mix':(r'\b(?:mix(?:es|ing|ed)?|knead(?:s|ing|ed)?|stirr(?:ing|ed))\b','mixing'),
  'bake':(r'\b(?:bak(?:e|es|ing|ed)|putting (?:bread|trays?) in an? oven)\b','oven'),
  'assemble':(r'\b(?:assembl(?:e|es|ing|ed)|connect(?:s|ing|ed) (?:the )?parts|attach(?:es|ing|ed))\b','assembly'),
+ 'install':(r'\b(?:install(?:s|ing|ed|ation)?|wir(?:e|es|ing|ed))\b','installation'),
+ 'repair':(r'\b(?:repair(?:s|ing|ed)?|troubleshoot(?:s|ing)?|diagnos(?:e|es|ing|ed))\b','repair'),
 }
+
+def occupational_requirements(text):
+ return bool(re.search(r'\b(?:qualified (?:as|to)|to practi[cs]e as|qualification\w*|apprenticeship\w*|'
+                       r'certification\w*|licenses? required|licen[cs]ing requirement\w*|'
+                       r'bachelor[’\']?s degree|school diploma|median (?:pay|wage)|annual salary)\b',text,re.I))
 
 def occupational_actions(text):
  return [name for name,(pattern,_) in OCCUPATIONAL_ACTIONS.items() if re.search(pattern,text,re.I)]
@@ -2270,6 +2279,7 @@ def source_verified_native_plan(evidence,receipt,sources,topic,lang,duration):
  if receipt.get('voice')!=voice or evidence.get('voice')!=voice or not low<=receipt.get('duration_ms',0)<=high:return None
  slots=[]
  for beat in evidence.get('beats',[]):
+  if sources and sources[0].get('occupational_duties_only') and occupational_requirements(beat['text']):return None
   old_index=beat.get('source_index',-1)
   if not 0<=old_index<len(evidence.get('sources',[])):return None
   url=evidence['sources'][old_index]['url'];index=next((i for i,source in enumerate(sources) if source['url']==url),None)
@@ -2296,6 +2306,7 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
   if previous.get('resolved_entity_id')!=entity or voice.get('voice')!=SELECTED_VOICES[lang][1] or not low<=voice.get('audio_duration_ms',0)<=high or voice.get('audio_tempo_factor')!=1.0:continue
   slots=[];valid=True
   for beat in previous.get('beats',[]):
+   if sources[0].get('occupational_duties_only') and occupational_requirements(beat['caption']):valid=False;break
    index=next((i for i,source in enumerate(sources) if source['url']==beat['source_url']),None)
    span=beat.get('source_span','');start=beat.get('source_start',-1)
    if index is None or start<0 or not span or sources[index]['text'][start:start+len(span)]!=span:valid=False;break
@@ -2356,7 +2367,7 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
  return [],planning_seconds
 
 def scene_narration_floor(sources,topic,duration):
- if manufacturing_intent(topic) or (sources and sources[0].get('source_type')=='government occupation'):
+ if manufacturing_intent(topic) or (sources and (sources[0].get('source_type')=='government occupation' or sources[0].get('occupational_duties_only'))):
   return duration*750
  return 0
 
@@ -2579,7 +2590,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
   if len(terms)==1:material=next(iter(terms))
  for slot in slots:
   slot['language']=lang;slot['entity_profile']=sources[0].get('entity_profile',{});slot['source_driven']=source_overview_mode(sources);slot['requested_shots']=duration*2//5
-  if sources[slot['source_index']].get('source_type')=='government occupation':slot['occupation_scene']=True
+  if sources[0].get('occupational_duties_only') or sources[slot['source_index']].get('source_type')=='government occupation':
+   slot['occupation_scene']=True
   if slot.get('process_intent'):
    slot['general_process_subject']=general_process
    slot['general_process_material']=material
@@ -2782,6 +2794,7 @@ def run_job(jid):
    primary=alternatives[0]
    identity=[primary['title'],primary.get('visual_title',''),*primary.get('native_aliases',[])]
    if not any(grounding_terms(subject(topic),lang)<=grounding_terms(name,lang) for name in identity):raise
+   primary['occupational_duties_only']=True
    sources=alternatives
    SEARCH_QUERIES['commons'].clear()
    update(jid,message='Checking another cited source for a complete illustrated scenario')

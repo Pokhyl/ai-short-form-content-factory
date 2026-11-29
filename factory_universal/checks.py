@@ -29,6 +29,8 @@ def check():
           'alt':'The workshop staff pose for a photograph. The company later began sawing timber.'}
  assert app.photo_score(archive,scene,'Woodworkers')<0
  assert app.occupational_actions('Bakers mix ingredients and bake bread.')==['mix','bake']
+ assert app.occupational_requirements("Electrical competence is required at Level 3 to practice as a 'qualified electrician' in the UK.")
+ assert not app.occupational_requirements('An electrician installs electrical wiring in buildings.')
  from unittest.mock import patch
  wikipedia_occupation={'title':'Woodworkers','text':paragraph,'url':'https://en.wikipedia.org/wiki/Woodworker'}
  failure=app.IllustratedNarrationUnavailable('Missing suitable photographs')
