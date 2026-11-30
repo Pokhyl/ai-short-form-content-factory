@@ -60,6 +60,9 @@ def check():
  parser.feed('<h2>History</h2><div>Fragment</div><p>A complete paragraph.</p><ul><li>A list fragment.</li></ul><table><tr><td>Table fragment.</td></tr></table>')
  assert parser.text()=='A complete paragraph.'
  assert app.sentences('Energia zapobiega tzw. letnim blackoutom. Kolejne zdanie.')==['Energia zapobiega tzw. letnim blackoutom.','Kolejne zdanie.']
+ assert app.sentences('Port leży w woj. pomorskim. Latarnia stoi nad morzem.')==[
+  'Port leży w woj. pomorskim.','Latarnia stoi nad morzem.'
+ ]
  for shots,beats in [(6,2),(6,3),(12,5),(18,6),(24,8)]:
   layout=app.shot_beats(shots,beats)
   assert len(layout)==shots and sorted(layout)==layout
