@@ -1041,6 +1041,14 @@ def check():
  long_fact='Water is further removed from the wet sheet by pressing, sometimes aided by suction or heating.'
  assert 'Water is further removed from the wet sheet by pressing.' in app.complete_clause_variants(long_fact,'en')
  assert app.complete_clause_variants('Photosynthesis, which is a biological process, converts energy.','en')==['Photosynthesis, which is a biological process, converts energy.']
+ maintenance='Equipment maintenance involves identifying problems and repairing broken parts that are sometimes difficult to access.'
+ assert app.complete_clause_variants(maintenance,'en')==[
+  maintenance,'Equipment maintenance involves identifying problems and repairing broken parts.'
+ ]
+ restrictive='Inspection only includes components that are sometimes difficult to access.'
+ assert app.complete_clause_variants(restrictive,'en')==[restrictive]
+ prohibition='Maintenance involves not entering spaces that are sometimes difficult to access.'
+ assert app.complete_clause_variants(prohibition,'en')==[prohibition]
  polish='Badacz Jan Kowalski otrzymał międzynarodową nagrodę za badania nad roślinami.'
  assert 'Badacz Jan Kowalski otrzymał międzynarodową nagrodę.' in app.complete_clause_variants(polish,'pl')
  assert app.semantic_categories({'categories':['Category:Press photographs','Category:Paper presses']})==['Category:Paper presses']

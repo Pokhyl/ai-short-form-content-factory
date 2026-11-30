@@ -690,6 +690,13 @@ def complete_clause_variants(text,lang):
   'ru':r'\b(?:является|имеет|составляет|насчитывает|получил|получила|получили|открыл|открыла|основал|основала|был|была|были)\b',
   'uk':r'\b(?:є|має|становить|налічує|отримав|отримала|отримали|відкрив|відкрила|заснував|заснувала|був|була|були)\b',
  }
+ # A trailing aside about occasional difficulty can be left out while
+ # retaining the complete operation, its object and the original source span.
+ if lang=='en' and re.search(r'\b(?:involves|includes)\b',text,re.I):
+  access_aside=re.search(r'\s+that (?:is|are) (?:sometimes|occasionally) (?:difficult|hard) to (?:reach|access|handle)\.$',text,re.I)
+  if access_aside:
+   prefix=text[:access_aside.start()]
+   if not re.search(r'\b(?:only|unless|except|must|no|not|never)\b',prefix,re.I):variants.append(prefix+'.')
  for match in re.finditer(separators.get(lang,r'(?!)'),text,re.I):
   prefix=text[:match.start()].strip().rstrip(',;: .')
   if len(prefix.split())<6 or not re.search(verbs.get(lang,r'(?!)'),prefix,re.I):continue
@@ -2446,8 +2453,8 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
    # Visual replanning can leave only much shorter or longer scripts. Move the
    # search budget after calibration, while still ranking against the original
    # delivery window in distinct_narration_plan.
-   predicted=natural_duration_ms(spoken,lang)
-   shift=0 if low<=predicted<=high else max(-8,min(8,(duration*950-predicted)/1000))
+   target_ms=(low+high)/2
+   shift=max(-8,min(8,(target_ms-actual)/1000))
    planning_seconds=max(5,min(90,duration+shift))
   else:planning_seconds=max(10,min(90,round(planning_seconds*(duration*1000-500)/max(actual,1))))
  else:raise ValueError('three distinct natural narration texts did not fit; no speed change or voice substitution')
