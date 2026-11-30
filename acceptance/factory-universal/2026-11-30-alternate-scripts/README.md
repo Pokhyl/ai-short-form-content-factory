@@ -5,3 +5,7 @@ The retry planner could discard a measured script after selecting it as the best
 For explicit occupational duties, an additional opening variant can omit a trailing list of ordinary workplace examples while retaining the original duties and source span. The variant is offered during retry planning. Restricted statements retain their full wording. Polish addresses also preserve street abbreviations inside a sentence.
 
 The runtime checks passed. A read-only probe excluded all six previously measured electrician scripts and selected a new source-backed pair estimated at 14.056 seconds. It did not call the voice provider.
+
+All three normal-worker jobs rendered at the requested duration. The English electrician job `f7972d4b-9f1c-48f4-947c-9e7eda2706e6` reached 450 frames with the selected native voice. Six inspected photographs show electrical work. The last two provide job-site context for the caption about consulting with other trades. The EN30 paper control `7b61c73a-f7a6-4f75-b476-f62e8cc8951d` reached ready.
+
+The first updated Polish lighthouse job `313e1d2f-bd57-4ff9-856c-b72d48fe9856` rendered 450 frames. Visual review rejected the video because its captions and pictures described the surrounding port. The Polish article has no English link. Its native article identifies the Wikidata item Q11753140 and its Commons category. The follow-up resolves this class of landmark from that identity, limits its factual captions to the primary article and checks individual Commons photographs against the named category and the pixel verifier.

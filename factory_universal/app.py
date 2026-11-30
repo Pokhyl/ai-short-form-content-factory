@@ -499,9 +499,10 @@ def unsupported_qualifier(sentence,topic,sources):
 def entity_profile(sources,lang):
  if not sources:return {}
  title=sources[0].get('visual_title') or sources[0]['title']
+ lookup_lang='en' if sources[0].get('visual_title') else lang
  def retrieve():
   query=urllib.parse.urlencode({'action':'query','titles':title,'prop':'pageprops','format':'json','formatversion':'2','redirects':'1'})
-  pages=http_json('https://en.wikipedia.org/w/api.php?'+query,timeout=20).get('query',{}).get('pages',[])
+  pages=http_json('https://'+lookup_lang+'.wikipedia.org/w/api.php?'+query,timeout=20).get('query',{}).get('pages',[])
   qid=next((page.get('pageprops',{}).get('wikibase_item') for page in pages if page.get('pageprops',{}).get('wikibase_item')),None)
   if not qid:return {}
   entity=http_json('https://www.wikidata.org/wiki/Special:EntityData/'+qid+'.json',timeout=20).get('entities',{}).get(qid,{})
@@ -515,7 +516,7 @@ def entity_profile(sources,lang):
   categories=[value for value in values('P373') if isinstance(value,str)]
   kind='human' if 'Q5' in types else 'concept' if name[:1].islower() else 'entity'
   english_text=sources[0]['text'] if lang=='en' else ''
-  if kind=='concept' and not english_text:
+  if kind=='concept' and not english_text and lookup_lang=='en':
    try:
     query=urllib.parse.urlencode({'action':'parse','page':title,'prop':'text','format':'json'})
     parsed=http_json('https://en.wikipedia.org/w/api.php?'+query,timeout=20).get('parse',{})
@@ -533,7 +534,8 @@ def entity_profile(sources,lang):
           'visual_description_source':('https://en.wikipedia.org/wiki/'+urllib.parse.quote(title.replace(' ','_'))) if visual_lead else 'https://www.wikidata.org/wiki/'+qid,
           'source_url':'https://www.wikidata.org/wiki/'+qid}
 
- try:return cache_fetch('subject-profile-v5|'+lang+'|'+title,retrieve)
+ prefix='subject-profile-native-v1|' if lookup_lang!='en' else 'subject-profile-v5|'
+ try:return cache_fetch(prefix+lang+'|'+title,retrieve)
  except urllib.error.HTTPError as error:
   if error.code in {429,503}:raise
   return {}
@@ -731,6 +733,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
   translated_focus=(scope-{'company'}) if sources and sources[0].get('translation_model') else set()
   process_intent=manufacturing_intent(topic)
   duties_only=bool(sources and sources[0].get('occupational_duties_only'))
+  landmark=bool(sources and named_landmark(sources[0].get('entity_profile',{})))
   focus=set() if process_intent else narrative_focus(sources,topic,lang)
   bottle_words=grounding_terms('bottle bottles бутылка пляшка пляшки butelka butelki',lang)
   container_words=grounding_terms('container containers packaging jar pojemnik pojemniki opakowanie тара контейнер контейнери',lang)
@@ -770,7 +773,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    rows.append((40,definition_index,definition,definition.split()))
    source_positions.setdefault((definition_index,definition),0);source_spans.setdefault((definition_index,definition),definition)
   for si,src in enumerate(sources):
-   if definition and si!=0:continue
+   if (definition or landmark) and si!=0:continue
    title_text=src['text'].splitlines()[0] if src.get('translation_model') else src['title']
    title_terms=grounding_terms(title_text,lang)
    for paragraph_index,paragraph in enumerate(src['text'].splitlines()):
@@ -1349,7 +1352,8 @@ def media_search_topic(topic,lang,sources):
  process=manufacturing_intent(topic)
  if structured:
   if process and lang=='en':return ' '.join(dict.fromkeys(topic_terms(topic,'en')))+' manufacturing'
-  title=sources[0].get('visual_title') or (sources[0]['title'] if lang=='en' else '')
+  profile=sources[0].get('entity_profile',{})
+  title=sources[0].get('visual_title') or profile.get('name') or (sources[0]['title'] if lang=='en' else '')
   if title:
    if process and re.search(r'making$',title,re.I):return re.sub(r'making$','',title,flags=re.I).strip()+' manufacturing'
    return title
@@ -1444,6 +1448,9 @@ def artifact_photo_centuries(photo):
  dated_description=re.search(r'\b(?:made|built|manufactured|crafted|produced|constructed|dates?) (?:in|to|from) (.{1,32})',first,re.I)
  context=title if century_labels(title) or re.search(r'\b[12]\d{3}\b',title) else dated_description.group(1) if dated_description else ''
  return century_labels(context)|{(int(year)-1)//100+1 for year in re.findall(r'\b[12]\d{3}\b',context)}
+
+def named_landmark(profile):
+ return bool(profile.get('id') and profile.get('commons_category') and re.match(r'^(?:(?:an?|the|historic|former|disused) )*(?:lighthouse|clock tower|watchtower)\b',profile.get('visual_description',''),re.I))
 
 def named_place_subject(profile):
  return profile.get('kind')=='entity' and bool(re.search(r'\b(?:city|town|village|capital|municipality|country|island|mountain|national park|palace|castle|cathedral|monument)\b',profile.get('visual_description',''),re.I))
@@ -1637,6 +1644,8 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   name=profile['name']
   details=list(dict.fromkeys(slot.get('place_detail_query') for slot in slots if slot.get('place_detail_query')))
   queries=([name+' panorama incategory:"CC-BY-3.0"']+details+[name+' panorama incategory:"CC-BY-4.0"'])[:8]
+ if named_landmark(profile):
+  queries=['incategory:"'+profile['commons_category']+'"',topic+' photograph',profile['native_name']]
  if profile.get('kind')=='concept' and slots and not slots[0].get('process_intent'):
   queries=([('incategory:"'+profile['commons_category']+'"')] if profile.get('commons_category') else [])+[topic+' photograph',topic]
  if slots and slots[0].get('occupation_scene'):
@@ -1848,6 +1857,9 @@ def photo_score(p,slot,topic):
   observed=astronomical_identifiers(p.get('depiction','')+' '+' '.join(semantic_categories(p)))
   if not observed&identifiers:return -1
  profile=slot.get('entity_profile',{})
+ if named_landmark(profile):
+  if p.get('provider')!='commons' or 'Category:'+profile['commons_category'] not in p.get('categories',[]):return -1
+  return 1+len(set(tokens(profile['name']))&set(tokens(p.get('alt',''))))
  insect_profile=insect_subject(profile)
  insect_features=slot.get('insect_features',[])
  if insect_profile or insect_features:
@@ -1986,6 +1998,11 @@ def pixel_check(raw,topic,slot,candidate=None):
   audit['identity_verification']=identity;return audit
  if slot.get('source_driven'):
   profile=slot.get('entity_profile',{})
+  if named_landmark(profile):
+   name=profile['name']
+   return get_pixel_verifier().check(raw,name+' — '+profile['visual_description'],set(),'',[],topic,
+     extra_positives=['A photograph clearly showing '+name+'.'],
+     extra_negatives=['A wide view of a harbor without a visible landmark.','An unrelated skyline, street or landscape.'])
   if volcanic_subject(profile):
    features=slot.get('volcanic_features',[])
    if features:

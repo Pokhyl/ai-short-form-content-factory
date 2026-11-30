@@ -372,6 +372,14 @@ def check():
  assert app.context_dependent_sentence('Pierwszy chybił, drugi trafił w budynek latarni.')
  assert app.context_dependent_sentence('The second hit the wall.')
  assert not app.context_dependent_sentence('Pierwszy budynek latarni wzniesiono z cegły.')
+ landmark={'kind':'entity','id':'Q123','name':'Old Harbour Lighthouse','native_name':'Stara latarnia',
+           'visual_description':'lighthouse in a coastal town','commons_category':'Old Harbour Lighthouse'}
+ landmark_slot={'text':'Stara latarnia stoi nad morzem.','entity_profile':landmark}
+ harbor={'provider':'commons','depiction':'File:Harbour cranes.jpg','alt':'Harbour cranes','categories':['Category:Harbour']}
+ photographed={**harbor,'depiction':'File:Old Harbour Lighthouse.jpg','categories':['Category:Old Harbour Lighthouse']}
+ assert app.photo_score(harbor,landmark_slot,'Old Harbour Lighthouse')<0
+ assert app.photo_score(photographed,landmark_slot,'Old Harbour Lighthouse')>=0
+ assert app.media_search_topic('Stara latarnia','pl',[{'title':'Stara latarnia','entity_profile':landmark}])=='Old Harbour Lighthouse'
  alternatives=[(20,0,'The machines are operated by a trained worker.',[]),
                (10,0,'Workers inspect each assembled machine before shipment.',[])]
  with patch.object(app,'natural_char_rate',return_value=60),patch.object(app,'natural_duration_ms',return_value=4400):
