@@ -286,7 +286,7 @@ def natural_duration_ms(text,lang):
  if internal_rate is None:return round(characters)
  return round((characters+measured_sentence_ms(spoken,lang)*internal_rate)/2)
 
-def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required_sentence=None,natural=False,scope=()):
+def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required_sentence=None,natural=False,scope=(),accept=None):
  # Exact-count duration-constrained selection over source sentences, measured in the selected voice.
  rate=natural_char_rate(lang) if natural else None
  cost_ms=lambda text:natural_duration_ms(text,lang)+round(rate) if natural else measured_sentence_ms(text,lang)
@@ -350,11 +350,13 @@ def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required
           if covered==full_scope and (not natural or used*step >= (duration_ms or count*5000)*.85)]
  if not options:return []
  # Natural speech must occupy the requested window; relevance breaks timing ties.
- if natural:
-  target=(duration_ms or count*5000)*.95
-  chosen=max(options,key=lambda item:(-abs(item[0]*step-target),item[1][0]))[1][1]
- else:chosen=max(options,key=lambda item:(item[1][0],item[0]))[1][1]
- return [{'text':candidates[index][2],'language':lang,'source_index':candidates[index][1],'source_sentence':candidates[index][2],'score':candidates[index][0]} for index in chosen]
+ target=(duration_ms or count*5000)*.95
+ def rank(item):
+  return (-abs(item[0]*step-target),item[1][0]) if natural else (item[1][0],item[0])
+ for _,(_,chosen) in sorted(options,key=rank,reverse=True) if accept else [max(options,key=rank)]:
+  slots=[{'text':candidates[index][2],'language':lang,'source_index':candidates[index][1],'source_sentence':candidates[index][2],'score':candidates[index][0]} for index in chosen]
+  if accept is None or accept(slots):return slots
+ return []
 
 def source_title_key(text):
  return unicodedata.normalize('NFKC',text).casefold().strip()
@@ -477,6 +479,7 @@ def wikipedia(topic,lang):
   return out
 def sentences(paragraph):
  abbreviations=r'\b(?:e\.g|i\.e|U\.S|U\.K|Mr|Mrs|Dr|Prof|Inc|Ltd|Corp|Co|im|np|m\.in|m\.st|нар|род|itp|itd|tj|tzn|tzw|ok|godz|proc|por|rys|św|woj|pow|млн|млрд|тис|тыс|т\.е|т\.д|т\.п|гг|рис|ім|ст)\.'
+ abbreviations+=r'|\b(?:ul|al|pl)\.(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ])'
  protected=re.sub(abbreviations,lambda match:match.group(0).replace('.',chr(0x2024)),paragraph,re.I)
  protected=re.sub(r'(?<!\w)([A-ZА-ЯІЇЄҐ])\.(?=\s+[A-ZА-ЯІЇЄҐ])',lambda match:match.group(1)+chr(0x2024),protected)
  return [part.replace(chr(0x2024),'.') for part in re.split(r'(?<=[.!?])\s+',protected.strip())]
@@ -712,7 +715,16 @@ def complete_clause_variants(text,lang):
   variants.append(prefix+'.')
  return list(dict.fromkeys(variants))[:4]
 
-def source_slots(sources,topic,count,lang='en',duration_s=None):
+def shorter_occupation_intro(text):
+ # OOH leads sometimes end with examples of ordinary workplaces.
+ # Keep the occupation and its duties when eliding that example list.
+ setting=r'(?:homes|businesses|factories|offices|workshops|stores|schools|hospitals)'
+ places=re.search(r'\s+in '+setting+r', '+setting+r',? and '+setting+r'\.$',text,re.I)
+ if not places:return text
+ clause=text[:places.start()]
+ return clause+'.' if not re.search(r'\b(?:only|must|never|not|no|except|unless)\b',clause,re.I) else text
+
+def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narrations=(),max_beats=100):
   target_ms=(duration_s if duration_s is not None else count*5)*1000
   object_terms=grounding_terms(topic,lang)
   scope=identifier_scope(sources,topic,lang)
@@ -740,6 +752,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None):
    paragraph=next((p for p in sources[0]['text'].splitlines() if p.strip()),'')
    original=sentences(paragraph)[0] if paragraph else ''
    lead=original if sources[0].get('translation_model') else re.sub(r'\s+([,.;:!?])',r'\1',omit_parenthetical_asides(original)).strip()
+   if lang=='en' and sources[0].get('short_occupation_intro'):lead=shorter_occupation_intro(lead)
    if process_intent and sources[0].get('strict_translated_scope'):
     proof=sources[0].get('translated_spans',{}).get(str(sources[0]['text'].find(original)),{})
     physical=visual_actions(proof.get('source_span',''))-{'production'}
@@ -843,16 +856,22 @@ def source_slots(sources,topic,count,lang='en',duration_s=None):
   if len(chosen)!=count:return []
   if opening is not None and not any(slot['text']==opening[2] for slot in chosen):
    chosen[-1]={'text':opening[2],'language':lang,'process_intent':process_intent,'source_index':opening[1],'source_sentence':opening[2],'score':opening[0]}
+  def ordered(slots):
+   for slot in slots:
+    key=(slot['source_index'],slot['text']);slot['source_position']=source_positions[key];slot['source_sentence']=source_spans[key]
+    slot['process_intent']=process_intent
+   if process_intent and not definition and not re.search(r'histor|ancient|истори|істор|dziej',topic,re.I):
+    stage_order={'heat':0,'shape':1,'fire':2,'cool':3,'decorate':4,'inspect':5}
+    return sorted(slots,key=lambda x:(max((stage_order[action] for action in visual_actions(x['text']) if action in stage_order),default=0),x['source_index'],x['source_position']))
+   return sorted(slots,key=lambda x:(0 if definition and x['source_index']==definition_index else 1,x['source_index'],x['source_position']))
+  def new_narration(slots):
+   expanded=expand_source_blocks(ordered(slots),max_beats)
+   if not expanded:return False
+   if process_intent:expanded=order_process_slots(expanded)
+   return narration_digest(lang,expanded) not in excluded_narrations
   if definition or scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
-   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening else None,natural=bool(definition),scope=scope if len(scope)<=4 else ())
-   if len(chosen)!=count:return []
-   for slot in chosen:slot['process_intent']=process_intent
-  for slot in chosen:
-   key=(slot['source_index'],slot['text']);slot['source_position']=source_positions[key];slot['source_sentence']=source_spans[key]
-  if process_intent and not definition and not re.search(r'histor|ancient|истори|істор|dziej',topic,re.I):
-   stage_order={'heat':0,'shape':1,'fire':2,'cool':3,'decorate':4,'inspect':5}
-   return sorted(chosen,key=lambda x:(max((stage_order[action] for action in visual_actions(x['text']) if action in stage_order),default=0),x['source_index'],x['source_position']))
-  return sorted(chosen,key=lambda x:(0 if definition and x['source_index']==definition_index else 1,x['source_index'],x['source_position']))
+   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening else None,natural=bool(definition),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations else None)
+  return ordered(chosen)
 def source_cache_key(topic,lang):
  version='v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
  return 'wikipedia-'+version+'|'+lang+'|'+topic
@@ -1077,7 +1096,8 @@ def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=(
  counts=list(range(preferred,0,-1))+list(range(preferred+1,limit+1)) if structured else range(int(min(max_beats or 100,max(2,duration//(5 if process_intent else 7)))),1,-1)
  plans=[]
  for count in counts:
-  slots=source_slots(sources,topic,count,lang,duration_s=duration)
+  options={'excluded_narrations':excluded_narrations,'max_beats':int(max_beats or duration//5)} if structured and excluded_narrations else {}
+  slots=source_slots(sources,topic,count,lang,duration_s=duration,**options)
   if len(slots)==count:
    if structured:
     expanded=expand_source_blocks(slots,int(max_beats or duration//5))
@@ -2256,13 +2276,17 @@ def natural_voice_window(duration):
 def out_of_window_narrations(topic,lang,duration):
  voice=SELECTED_VOICES[lang][1];low,high=natural_voice_window(duration)
  with connect() as db:
-  rows=db.execute("SELECT v.text_sha256 FROM voice_attempts v JOIN jobs j ON j.id=v.job_id WHERE j.topic=? AND j.language=? AND j.duration_s=? AND v.voice=? AND v.state='measured' GROUP BY v.text_sha256 ORDER BY MAX(v.rowid) DESC LIMIT 12",(topic,lang,duration,voice)).fetchall()
+  rows=db.execute("SELECT v.text_sha256,v.receipt,MAX(v.rowid) FROM voice_attempts v JOIN jobs j ON j.id=v.job_id WHERE j.topic=? AND j.language=? AND j.duration_s=? AND v.voice=? AND v.state='measured' GROUP BY v.text_sha256 ORDER BY MAX(v.rowid) DESC LIMIT 12",(topic,lang,duration,voice)).fetchall()
  excluded=set()
  for row in rows:
-  digest=row['text_sha256'];cached=cached_native_voice(voice,digest)
-  if not cached:continue
-  milliseconds=cached[1].get('duration_ms')
-  if isinstance(milliseconds,int) and not low<=milliseconds<=high:excluded.add(digest)
+  digest=row['text_sha256']
+  try:receipt=json.loads(row['receipt'] or '{}')
+  except (TypeError,ValueError):receipt={}
+  if not isinstance(receipt,dict) or receipt.get('voice')!=voice or receipt.get('text_sha256')!=digest or not re.fullmatch(r'[a-f0-9]{64}',str(receipt.get('audio_sha256',''))):
+   cached=cached_native_voice(voice,digest)
+   receipt=cached[1] if cached else {}
+  milliseconds=receipt.get('duration_ms')
+  if isinstance(milliseconds,int) and 0<milliseconds and not low<=milliseconds<=high:excluded.add(digest)
  return excluded
 
 def initial_natural_budget(sources,topic,lang,duration):
@@ -2352,20 +2376,28 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
  if source_overview_mode(sources):
   target=duration*950
   best=None;probed=set();digests=set()
-  for offset in (0,.5,-.5,1.5,-1.5,3,-3,5,-5):
-   budget=max(5,min(90,planning_seconds+direction*offset))
-   if budget in probed:continue
-   probed.add(budget)
-   candidate=plan_script(sources,topic,lang,budget,max_beats=duration//5,excluded_narrations=seen)
-   if not candidate:continue
-   digest=narration_digest(lang,candidate)
-   if digest in seen or digest in digests:continue
-   digests.add(digest)
-   predicted=natural_duration_ms(' '.join(slot['text'] for slot in candidate),lang)
-   if predicted<minimum_estimate:continue
-   error=abs(predicted-target)
-   if error<=duration*15:return candidate,budget
-   if best is None or error<best[0]:best=(error,candidate,budget)
+  views=[sources]
+  if sources and lang=='en' and sources[0].get('source_type')=='government occupation':
+   first_line=sources[0]['text'].splitlines()[0]
+   intro=sentences(first_line)[0]
+   if shorter_occupation_intro(intro)!=intro:
+    views.append([{**sources[0],'short_occupation_intro':True},*sources[1:]])
+  for view_index,source_view in enumerate(views):
+   for offset in (0,.5,-.5,1.5,-1.5,3,-3,5,-5):
+    budget=max(5,min(90,planning_seconds+direction*offset))
+    key=(view_index,budget)
+    if key in probed:continue
+    probed.add(key)
+    candidate=plan_script(source_view,topic,lang,budget,max_beats=duration//5,excluded_narrations=seen)
+    if not candidate:continue
+    digest=narration_digest(lang,candidate)
+    if digest in seen or digest in digests:continue
+    digests.add(digest)
+    predicted=natural_duration_ms(' '.join(slot['text'] for slot in candidate),lang)
+    if predicted<minimum_estimate:continue
+    error=abs(predicted-target)
+    if error<=duration*15:return candidate,budget
+    if best is None or error<best[0]:best=(error,candidate,budget)
   if best is not None:return best[1],best[2]
   if minimum_estimate:return [],planning_seconds
  for step in [*range(17),*range(-1,-17,-1)]:

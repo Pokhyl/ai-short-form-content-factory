@@ -63,6 +63,12 @@ def check():
  assert app.sentences('Port leży w woj. pomorskim. Latarnia stoi nad morzem.')==[
   'Port leży w woj. pomorskim.','Latarnia stoi nad morzem.'
  ]
+ assert app.sentences('Warsztat stoi przy ul. Przemysłowej. Dziś działa.')==[
+  'Warsztat stoi przy ul. Przemysłowej.','Dziś działa.'
+ ]
+ assert app.shorter_occupation_intro('Technicians maintain equipment in offices, stores, and schools.')=='Technicians maintain equipment.'
+ restricted_intro='Technicians may work only in offices, stores, and schools.'
+ assert app.shorter_occupation_intro(restricted_intro)==restricted_intro
  for shots,beats in [(6,2),(6,3),(12,5),(18,6),(24,8)]:
   layout=app.shot_beats(shots,beats)
   assert len(layout)==shots and sorted(layout)==layout
@@ -198,13 +204,14 @@ def check():
    db.execute("INSERT INTO jobs(id,created_at,updated_at,topic,language,duration_s,status,stage,progress,message) VALUES(?,?,?,?,?,?,'failed','voice',100,'fixture')",(jid,now,now,'Example','en',30))
    for attempt,(script,milliseconds,save) in enumerate(cases,1):
     digest=hashlib.sha256(script.encode()).hexdigest()
-    db.execute("INSERT INTO voice_attempts(job_id,attempt,text_sha256,voice,state) VALUES(?,?,?,?,'measured')",(jid,attempt,digest,voice))
+    receipt=app.json.dumps({'voice':voice,'text_sha256':digest,'duration_ms':milliseconds,'audio_sha256':'a'*64}) if not save else None
+    db.execute("INSERT INTO voice_attempts(job_id,attempt,text_sha256,voice,state,receipt) VALUES(?,?,?,?,'measured',?)",(jid,attempt,digest,voice,receipt))
     if save:
      path=app.voice_cache_path(voice,digest);path.parent.mkdir(exist_ok=True)
      audio=b'fixture audio'
      path.write_text(app.json.dumps({'audio_base64':app.base64.b64encode(audio).decode(),
        'audit':{'voice':voice,'text_sha256':digest,'audio_sha256':hashlib.sha256(audio).hexdigest(),'duration_ms':milliseconds}}))
-    if attempt==1:excluded.append(digest)
+    if attempt in {1,3}:excluded.append(digest)
   assert app.out_of_window_narrations('Example','en',30)==set(excluded)
   assert app.out_of_window_narrations('Another topic','en',30)==set()
   assert app.out_of_window_narrations('Example','en',45)==set()
@@ -365,6 +372,15 @@ def check():
  assert app.context_dependent_sentence('Pierwszy chybił, drugi trafił w budynek latarni.')
  assert app.context_dependent_sentence('The second hit the wall.')
  assert not app.context_dependent_sentence('Pierwszy budynek latarni wzniesiono z cegły.')
+ alternatives=[(20,0,'The machines are operated by a trained worker.',[]),
+               (10,0,'Workers inspect each assembled machine before shipment.',[])]
+ with patch.object(app,'natural_char_rate',return_value=60),patch.object(app,'natural_duration_ms',return_value=4400):
+  assert app.fit_narration(alternatives,1,'en',duration_ms=5000,natural=True)[0]['text']==alternatives[0][2]
+  # Distinct durations keep both timing candidates available to the fitter.
+  with patch.object(app,'natural_duration_ms',side_effect=lambda text,lang:4400 if text==alternatives[0][2] else 4550):
+   fresh=app.fit_narration(alternatives,1,'en',duration_ms=5000,natural=True,
+     accept=lambda slots:slots[0]['text']!=alternatives[1][2])
+   assert fresh[0]['text']==alternatives[0][2]
 
  # Specific catalog designations need that object, not generic space photography.
  astro={'entity_profile':{'kind':'concept','visual_description':'an astronomical explosion of a star'},'text':'У 1987 році спостерігали SN 1987A.','source_driven':True,'visual_title':'Supernova'}
