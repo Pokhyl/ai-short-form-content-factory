@@ -610,7 +610,10 @@ def context_dependent_sentence(text):
  intro=re.match(r'^(?:in|on|at|during|among|for|under|within)\s+[^,]{1,65},\s*',text,re.I)
  unresolved=bool(intro and re.search(pronouns,text[intro.end():],re.I))
  omitted_expression=bool(re.search(r'\b(?:equation|formula|expression)\b[^.!?]{0,120}\b(?:is|are|was|were|becomes?)\s*[.!?]$',text,re.I))
- return bool(re.search(leading,text,re.I) or dangling or re.search(pronouns,text,re.I) or unresolved or omitted_expression)
+ # An ordinal used as a pronoun needs a preceding named set. A numbered
+ # subject such as "the first lighthouse" already supplies its own noun.
+ bare_ordinal=r'^(?:the (?:first|second) (?:missed|hit|failed|succeeded|was|were)|(?:pierwszy|drugi|pierwsza|druga) (?:chybi\w*|trafi\w*|uderzy\w*|upad\w*|by[łl]\w*|zosta\w*)|(?:перший|другий|перша|друга) (?:влуч\w*|промах\w*|був|була)|(?:первый|второй|первая|вторая) (?:попал\w*|промах\w*|был\w*|была))\b'
+ return bool(re.search(leading,text,re.I) or dangling or re.search(pronouns,text,re.I) or unresolved or omitted_expression or re.search(bare_ordinal,text,re.I))
 
 
 def attach_native_aliases(sources,lang):

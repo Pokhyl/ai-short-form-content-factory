@@ -359,6 +359,9 @@ def check():
  assert app.context_dependent_sentence('За цими рухами інші бджоли дізнаються про місце збору.')
  assert app.context_dependent_sentence('Since water is used here, the equation for the process is.')
  assert not app.context_dependent_sentence('In small cells, pigments are embedded in the membrane.')
+ assert app.context_dependent_sentence('Pierwszy chybił, drugi trafił w budynek latarni.')
+ assert app.context_dependent_sentence('The second hit the wall.')
+ assert not app.context_dependent_sentence('Pierwszy budynek latarni wzniesiono z cegły.')
 
  # Specific catalog designations need that object, not generic space photography.
  astro={'entity_profile':{'kind':'concept','visual_description':'an astronomical explosion of a star'},'text':'У 1987 році спостерігали SN 1987A.','source_driven':True,'visual_title':'Supernova'}
