@@ -1,4 +1,8 @@
-# Current Studio release — 2026-11-29
+# Current Studio release — 2026-11-30
+
+Studio runs application commit `8cb0ca1`. The worker uses durable native speech measurements when choosing alternate scripts, follows native article identities for named landmarks, and retains complete Polish date captions. Runtime, alignment and FFmpeg checks passed. The public Polish 15-second lighthouse job produced the same frame-reviewed MP4 as the staged job. English 15-second electrician and 30-second paper manufacturing cases passed staged checks. See [the release evidence and coverage limits](../acceptance/factory-universal/2026-11-30-alternate-scripts/README.md).
+
+# Earlier Studio release — 2026-11-29
 
 Studio runs the application from `707b757`. Equivalent manufacturing briefs for a verified subject can reuse source-checked narration plans and photos that pass the current scene checks. The public English `Paper manufacturing` request produced the same reviewed 30-second MP4 as the staged test. Ukrainian ceramics and Polish Warsaw completed staged controls. See [the equivalent request release evidence](../acceptance/factory-universal/2026-11-29-equivalent-topics/README.md).
 

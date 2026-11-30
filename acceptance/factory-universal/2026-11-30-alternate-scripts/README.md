@@ -15,3 +15,11 @@ The native-identity matrix rendered all three controls. Electrician job `6f479bb
 The Commons category response returned photographs from the exact landmark category while omitting the separate per-file category property for many results. The worker now preserves the directly verified category membership in its candidate pool. The next lighthouse output `f0026b3a-af79-463d-8f4d-10d91cb24fa6` had complete captions and reached exactly 15 seconds, but frame review found a model of the lighthouse among its photographs. Landmark matching now rejects replicas and miniatures explicitly.
 
 The final lighthouse job `8eb0376d-293d-4163-bc72-3fba5982fc8f` rendered 450 frames and 15.000 seconds with the selected Polish voice. All six inspected shots show the actual lighthouse. Current views accompany the historic preservation-award caption for subject context. Runtime checks passed. Final receipts are under `/tmp/factory-landmark-real.i2RnE1`. Owner listening remains pending.
+
+## Public release
+
+Studio was deployed from `8cb0ca1` after checking that the factory queue was empty. Only the factory app container was recreated. All nine checked application file hashes matched the checkout. The first health probe returned 502 during startup. The retry and a separate public health check returned 200.
+
+A new public request for the lighthouse completed as `020f6950-5516-4900-800a-9c070caeab49`. The 450-frame MP4 is byte-identical to the staged output reviewed above. SHA-256 is `1839ccc7a1eeef7ef58f6c91cdf40fd85b3bf5e6e96ff809bffa9baf71235386`. The public manifest reports Q11753140, six unique images and the selected voice `pl-PL-Chirp3-HD-Enceladus`. The cached recording required zero new synthesis sends. Manifest and credits downloads returned 200. A video range request returned 206 and exactly 1024 bytes.
+
+The current release evidence covers PL15, EN15 and EN30. The four-language and four-duration matrix from earlier releases is historical. Glass manufacturing, n8n, yacht manufacturing and the 30-second bakery case remain without accepted outputs. Owner listening approval remains pending.
