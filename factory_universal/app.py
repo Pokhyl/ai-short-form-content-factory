@@ -479,7 +479,7 @@ def wikipedia(topic,lang):
   return out
 def sentences(paragraph):
  abbreviations=r'\b(?:e\.g|i\.e|U\.S|U\.K|Mr|Mrs|Dr|Prof|Inc|Ltd|Corp|Co|im|np|m\.in|m\.st|нар|род|itp|itd|tj|tzn|tzw|ok|godz|proc|por|rys|św|woj|pow|млн|млрд|тис|тыс|т\.е|т\.д|т\.п|гг|рис|ім|ст)\.'
- abbreviations+=r'|\b(?:ul|al|pl)\.(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ])'
+ abbreviations+=r'|\b(?:ul|al|pl)\.(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ])|(?<=\b[12]\d{3} )r\.'
  protected=re.sub(abbreviations,lambda match:match.group(0).replace('.',chr(0x2024)),paragraph,re.I)
  protected=re.sub(r'(?<!\w)([A-ZА-ЯІЇЄҐ])\.(?=\s+[A-ZА-ЯІЇЄҐ])',lambda match:match.group(1)+chr(0x2024),protected)
  return [part.replace(chr(0x2024),'.') for part in re.split(r'(?<=[.!?])\s+',protected.strip())]
@@ -615,10 +615,11 @@ def context_dependent_sentence(text):
  intro=re.match(r'^(?:in|on|at|during|among|for|under|within)\s+[^,]{1,65},\s*',text,re.I)
  unresolved=bool(intro and re.search(pronouns,text[intro.end():],re.I))
  omitted_expression=bool(re.search(r'\b(?:equation|formula|expression)\b[^.!?]{0,120}\b(?:is|are|was|were|becomes?)\s*[.!?]$',text,re.I))
+ incomplete_date_clause=re.search(r'\b\w{4,}(?:aną|oną|anego|onego)\s+w\s+[12]\d{3}\s+r\.$',text,re.I)
  # An ordinal used as a pronoun needs a preceding named set. A numbered
  # subject such as "the first lighthouse" already supplies its own noun.
  bare_ordinal=r'^(?:the (?:first|second) (?:missed|hit|failed|succeeded|was|were)|(?:pierwszy|drugi|pierwsza|druga) (?:chybi\w*|trafi\w*|uderzy\w*|upad\w*|by[łl]\w*|zosta\w*)|(?:перший|другий|перша|друга) (?:влуч\w*|промах\w*|був|була)|(?:первый|второй|первая|вторая) (?:попал\w*|промах\w*|был\w*|была))\b'
- return bool(re.search(leading,text,re.I) or dangling or re.search(pronouns,text,re.I) or unresolved or omitted_expression or re.search(bare_ordinal,text,re.I))
+ return bool(re.search(leading,text,re.I) or dangling or re.search(pronouns,text,re.I) or unresolved or omitted_expression or incomplete_date_clause or re.search(bare_ordinal,text,re.I))
 
 
 def attach_native_aliases(sources,lang):
@@ -1277,12 +1278,16 @@ def source_photo_supplement(source):
   source['article_media_loaded']=True
  category=profile.get('commons_category')
  if category:
+  category_title='Category:'+category
   def retrieve():
-   params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'generator':'categorymembers','gcmtitle':'Category:'+category,'gcmtype':'file','gcmlimit':50})
+   params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'generator':'categorymembers','gcmtitle':category_title,'gcmtype':'file','gcmlimit':50})
    data=http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=20)
-   return commons_photo_candidates(data,'Category:'+category)
+   return commons_photo_candidates(data,category_title)
   for photo in cache_fetch('commons-category-photos-v1|'+category,retrieve):
-   DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
+   candidate=DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
+   # A file returned by the category-member generator is an exact member,
+   # even when the separate category property is paginated out of this response.
+   candidate['categories']=list(dict.fromkeys([*candidate.get('categories',[]),category_title]))
  source['photo_supplement_loaded']=True
  return True
 
@@ -1859,7 +1864,11 @@ def photo_score(p,slot,topic):
  profile=slot.get('entity_profile',{})
  if named_landmark(profile):
   if p.get('provider')!='commons' or 'Category:'+profile['commons_category'] not in p.get('categories',[]):return -1
-  return 1+len(set(tokens(profile['name']))&set(tokens(p.get('alt',''))))
+  metadata=p.get('depiction','')+' '+p.get('alt','')[:500]
+  if re.search(r'\b(?:miniatur\w*|scale models?|replicas?|makiet\w*|миниатюр\w*|мініатюр\w*|макет\w*)\b',metadata,re.I):return -1
+  landmark_terms=r'\b(?:lighthouse|latarnia morska|latarn\w*|Leuchtturm|phare|fyrtårn|маяк\w*|clock tower|watchtower|wież\w* zegarow\w*)\b'
+  if not re.search(landmark_terms,metadata,re.I) and not any(name and name.casefold() in metadata.casefold() for name in (profile['name'],profile.get('native_name',''))):return -1
+  return 1+len(set(tokens(profile['name']))&set(tokens(metadata)))
  insect_profile=insect_subject(profile)
  insect_features=slot.get('insect_features',[])
  if insect_profile or insect_features:

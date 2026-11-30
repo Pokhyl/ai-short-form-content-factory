@@ -66,6 +66,9 @@ def check():
  assert app.sentences('Warsztat stoi przy ul. Przemysłowej. Dziś działa.')==[
   'Warsztat stoi przy ul. Przemysłowej.','Dziś działa.'
  ]
+ assert app.sentences('Na szczycie umieszczono w 1893 r. Kulę Czasu.')==[
+  'Na szczycie umieszczono w 1893 r. Kulę Czasu.'
+ ]
  assert app.shorter_occupation_intro('Technicians maintain equipment in offices, stores, and schools.')=='Technicians maintain equipment.'
  restricted_intro='Technicians may work only in offices, stores, and schools.'
  assert app.shorter_occupation_intro(restricted_intro)==restricted_intro
@@ -371,6 +374,8 @@ def check():
  assert not app.context_dependent_sentence('In small cells, pigments are embedded in the membrane.')
  assert app.context_dependent_sentence('Pierwszy chybił, drugi trafił w budynek latarni.')
  assert app.context_dependent_sentence('The second hit the wall.')
+ assert app.context_dependent_sentence('Wieża mieściła zamontowaną w 1893 r.')
+ assert not app.context_dependent_sentence('Wieżę zbudowano w 1893 r.')
  assert not app.context_dependent_sentence('Pierwszy budynek latarni wzniesiono z cegły.')
  landmark={'kind':'entity','id':'Q123','name':'Old Harbour Lighthouse','native_name':'Stara latarnia',
            'visual_description':'lighthouse in a coastal town','commons_category':'Old Harbour Lighthouse'}
@@ -378,6 +383,8 @@ def check():
  harbor={'provider':'commons','depiction':'File:Harbour cranes.jpg','alt':'Harbour cranes','categories':['Category:Harbour']}
  photographed={**harbor,'depiction':'File:Old Harbour Lighthouse.jpg','categories':['Category:Old Harbour Lighthouse']}
  assert app.photo_score(harbor,landmark_slot,'Old Harbour Lighthouse')<0
+ assert app.photo_score({**harbor,'categories':photographed['categories']},landmark_slot,'Old Harbour Lighthouse')<0
+ assert app.photo_score({**photographed,'depiction':'File:Miniatura starej latarni.jpg'},landmark_slot,'Old Harbour Lighthouse')<0
  assert app.photo_score(photographed,landmark_slot,'Old Harbour Lighthouse')>=0
  assert app.media_search_topic('Stara latarnia','pl',[{'title':'Stara latarnia','entity_profile':landmark}])=='Old Harbour Lighthouse'
  alternatives=[(20,0,'The machines are operated by a trained worker.',[]),
@@ -1059,6 +1066,7 @@ def check():
   assert not app.source_photo_supplement(source)
   assert list(app.DISCOVERED_PHOTOS)==[('commons','1')]
   assert app.DISCOVERED_PHOTOS[('commons','1')]['license']=='CC BY-SA 4.0'
+  assert app.DISCOVERED_PHOTOS[('commons','1')]['categories']==['Category:Example manufacturing']
   http.assert_called_once()
  # General Cyrillic overviews avoid foreign-name catalogues the selected native voice cannot align reliably.
  catalogue='Исследователи используют Alpha Mission, Beta Orbiter, Gamma Explorer, Delta Probe и другие аппараты.'
