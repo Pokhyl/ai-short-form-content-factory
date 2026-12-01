@@ -1,10 +1,12 @@
 # Universal Video Factory
 
-Topic and language → source-grounded vertical MP4 with the selected native voice, distinct photographs, aligned captions and cited sources.
+Topic and language → source-grounded vertical MP4 with the selected native voice, distinct photographs or labelled diagrams, aligned captions and cited sources.
 
 Studio: https://studio.hodor.com.pl/ — no password.
 
 ## Delivery
+
+Workflow software can use original labelled diagrams when licensed photographs are insufficient. The diagrams are derived from supported relationships in the cited revision and identified separately from photographs in the manifest. A public Ukrainian n8n request rendered 45 seconds with nine diagrams. [Release evidence](../acceptance/factory-universal/2026-12-01-schematics/README.md)
 
 The public form creates a 60-second Ukrainian MP4 on the updated scene-selection pipeline. The volcano acceptance checked browser playback, the selected native voice, 1,800 frames, 24 photographs and credits. See [the long-scene release evidence](../acceptance/factory-universal/2026-11-23-long-scenes/README.md) for the named-location and insect-identity checks and the remaining quality limits.
 

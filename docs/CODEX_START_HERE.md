@@ -1,5 +1,9 @@
 # Current Studio release — 2026-12-01
 
+Studio runs application commit `c4289dd`. The worker can use distinctly labelled, source-linked diagrams for supported workflow software when licensed photographs cannot fill the storyboard. A fresh public UK45 n8n request rendered 1,350 frames and nine diagrams. Runtime, alignment, FFmpeg and actual frame checks passed. See [the workflow diagram evidence](../acceptance/factory-universal/2026-12-01-schematics/README.md) and [the manufacturing source coverage limits](../acceptance/factory-universal/2026-12-01-process-alternatives/README.md).
+
+# Earlier Studio release — 2026-12-01
+
 Studio runs application commit `e2dd694`. The worker now reserves photos in their actual verification order and distinguishes visible explosive activity from generic volcanic scenery and ash data overlays. A fresh public UK60 «Вулкан» request matched the frame-reviewed staged MP4 byte for byte. The representative checks across this work cover PL15, EN15, EN30, RU45 and UK60. See [the matrix, release verification and unresolved cases](../acceptance/factory-universal/2026-11-30-live-matrix/README.md).
 
 # Earlier Studio release — 2026-11-30
