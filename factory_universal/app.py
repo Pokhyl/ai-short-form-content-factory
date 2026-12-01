@@ -22,7 +22,7 @@ POOL=ThreadPoolExecutor(max_workers=1)
 
 def implementation_hashes():
  base=Path(__file__).parent
- return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py')}
+ return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','schematics.py')}
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def connect():
@@ -286,7 +286,7 @@ def natural_duration_ms(text,lang):
  if internal_rate is None:return round(characters)
  return round((characters+measured_sentence_ms(spoken,lang)*internal_rate)/2)
 
-def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required_sentence=None,natural=False,scope=(),accept=None):
+def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required_sentence=None,natural=False,scope=(),accept=None,distinct_diagrams=False):
  # Exact-count duration-constrained selection over source sentences, measured in the selected voice.
  rate=natural_char_rate(lang) if natural else None
  cost_ms=lambda text:natural_duration_ms(text,lang)+round(rate) if natural else measured_sentence_ms(text,lang)
@@ -314,6 +314,9 @@ def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required
  if present!=full_scope:return []
  normalized=[re.sub(r'\W+','',row[2].casefold()) for row in candidates] if natural else []
  actions=[visual_actions(row[2])-{'production'} for row in candidates]
+ if distinct_diagrams:
+  from schematics import relation
+  relations=[relation(row[2]) for row in candidates]
  terms=[set(topic_terms(row[2],lang)) for row in candidates]
  penalties=[]
  conflicts=[]
@@ -321,7 +324,7 @@ def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required
   pair=[]
   blocked=set()
   for j in range(len(candidates)):
-   if (process_intent and actions[i]&actions[j]) or (natural and (normalized[i] in normalized[j] or normalized[j] in normalized[i])):
+   if (process_intent and actions[i]&actions[j]) or (distinct_diagrams and relations[i]==relations[j]) or (natural and (normalized[i] in normalized[j] or normalized[j] in normalized[i])):
     blocked.add(j)
    overlap=len(terms[i]&terms[j])/max(1,len(terms[i]|terms[j]))
    pair.append((8*len(actions[i]&actions[j]) if process_intent else 0)+(10*overlap if overlap>.35 else 0))
@@ -666,6 +669,13 @@ def process_definition(text):
 def process_scene_supported(text):
  return scene_actions(text)!={'production'} or process_definition(text)
 
+def negated_process_statement(text):
+ # An absent operation cannot be illustrated by a photograph of that
+ # operation taking place. Skip standalone statements of absence.
+ absence=(r'^\s*(?:no\s+|there (?:is|are) (?:usually |typically )?no\s+|'
+          r'жод(?:ен|на|не|ні)\s+|ни один\s+|żaden\s+|żadna\s+)')
+ return bool(re.match(absence,text,re.I) and visual_actions(text)-{'production'})
+
 def foreign_name_catalogue(text,lang,topic):
  if lang not in {'ru','uk'} or re.search(r'list|catalog|список|перелік|каталог',topic,re.I):return False
  return len(re.findall(r'[A-Za-z]{2,}',text))>=3 and len(re.findall(r'[,;]',text))>=3
@@ -728,11 +738,13 @@ def shorter_occupation_intro(text):
  return clause+'.' if not re.search(r'\b(?:only|must|never|not|no|except|unless)\b',clause,re.I) else text
 
 def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narrations=(),max_beats=100):
+  from schematics import apply_pronunciation,cited_pronunciation,concise_workflow_variants,diagram_views,explicit_hosting_subject,relation,workflow_profile
   target_ms=(duration_s if duration_s is not None else count*5)*1000
   object_terms=grounding_terms(topic,lang)
   scope=identifier_scope(sources,topic,lang)
   translated_focus=(scope-{'company'}) if sources and sources[0].get('translation_model') else set()
   process_intent=manufacturing_intent(topic)
+  distinct_diagrams=bool(sources and sources[0].get('schematic_plan'))
   duties_only=bool(sources and sources[0].get('occupational_duties_only'))
   landmark=bool(sources and named_landmark(sources[0].get('entity_profile',{})))
   focus=set() if process_intent else narrative_focus(sources,topic,lang)
@@ -766,7 +778,10 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
     source_positions[(0,lead)]=sources[0]['text'].find(original);source_spans[(0,lead)]=original
   if definition:
    original_definition=source_spans.get((definition_index,definition),definition)
-   if (process_intent and not all(process_scene_supported(unit) for unit in sentences(definition))
+   definition_source=sources[definition_index]
+   definition_proof=definition_source.get('translated_spans',{}).get(str(source_positions.get((definition_index,definition),0)),{})
+   if (process_intent and not all(process_scene_supported(unit) and not negated_process_statement(unit) for unit in sentences(definition))
+       or (distinct_diagrams and not diagram_views(sources[0]['entity_profile'],definition,definition_proof.get('source_span',original_definition),lang))
        or incidental_material_behavior(definition,topic) or (duties_only and occupational_requirements(definition))
        or any(excluded in original_definition for excluded in sources[definition_index].get('excluded_visual_sentences',[]))):
     definition_index=None;definition=None
@@ -777,7 +792,10 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    if (definition or landmark) and si!=0:continue
    title_text=src['text'].splitlines()[0] if src.get('translation_model') else src['title']
    title_terms=grounding_terms(title_text,lang)
-   for paragraph_index,paragraph in enumerate(src['text'].splitlines()):
+   paragraphs=src['text'].splitlines()
+   profile=src.get('entity_profile',{})
+   workflow=bool(src.get('revision_id') and workflow_profile(profile))
+   for paragraph_index,paragraph in enumerate(paragraphs):
     if definition and paragraph_index>31:continue
     if human and (si>0 or paragraph_index>31):continue
     if human and not re.search(r'critic|scandal|controvers|corrupt|критик|скандал|корупц|коррупц|kryty|afer',topic,re.I) and re.search(r'critic|scandal|controvers|corrupt|критик|скандал|корупц|коррупц|kryty|afer',paragraph,re.I):continue
@@ -786,6 +804,9 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
     units=sentences(paragraph)
     if definition and not src.get('translation_model') and len(units)>1 and (process_signal(paragraph,lang)>=2 or any(context_dependent_sentence(unit) for unit in units[1:])):units=units+[paragraph]
     variants=[(paragraph,paragraph)] if src.get('translation_model') else [(original,variant) for original in units for variant in complete_clause_variants(original,lang)]
+    if workflow:
+     proof=src.get('translated_spans',{}).get(str(paragraph_start),{})
+     variants.extend((paragraph,variant) for variant in concise_workflow_variants(paragraph,proof.get('source_span',paragraph),profile))
     for original_sentence,sentence in variants:
      connected_block=original_sentence==paragraph and len(sentences(paragraph))>1
      source_position=paragraph_start+paragraph.find(original_sentence)
@@ -793,8 +814,16 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      if any(excluded in original_sentence for excluded in src.get('excluded_visual_sentences',[])):continue
      if duties_only and occupational_requirements(sentence):continue
      if incidental_place_event(sentence,topic,sources[0].get('entity_profile',{})) or incidental_manufacturing_history(sentence,topic) or incidental_material_behavior(sentence,topic):continue
+     if process_intent and any(negated_process_statement(unit) for unit in sentences(sentence)):continue
      if human:sentence=retain_named_model_asides(sentence)
      if human or definition:sentence=omit_parenthetical_asides(sentence)
+     proof=src.get('translated_spans',{}).get(str(source_position),{})
+     diagram=diagram_views(sources[0]['entity_profile'],sentence,proof.get('source_span',original_sentence),lang) if distinct_diagrams else []
+     if distinct_diagrams and not diagram:continue
+     hosting=False
+     if workflow and paragraph_index and relation(sentence)=='hosting':
+      hosting=bool(diagram_views(profile,sentence,proof.get('source_span',original_sentence),lang))
+      if hosting:sentence=explicit_hosting_subject(sentence,paragraphs[paragraph_index-1],profile,lang)
      sentence=re.sub(r'\[[^\]]{1,240}\]','',sentence).strip();sentence=re.sub(r'\s+([,.;:!?])',r'\1',sentence);words=sentence.split()
      scope_hits=scope&identifier_scope_terms(sentence,lang) if scope else set()
      # Consecutive process facts can refer to the material through the
@@ -803,10 +832,11 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      evidence=src.get('translated_spans',{}).get(str(source_position),{}) if process_intent and src.get('strict_translated_scope') else {}
      step=scene_actions(sentence)-{'production'} if evidence else set()
      scoped_process_step=bool(step and step<=visual_actions(evidence['source_span']))
-     if translated_focus and not translated_focus&scope_hits and not scoped_process_step:continue
+     if translated_focus and not translated_focus&scope_hits and not scoped_process_step and not hosting and not diagram:continue
      if vernacular and re.search(r'[A-Za-z]{3,}',sentence):continue
      first=re.search(r'[^\W_]',sentence,re.UNICODE)
-     named_lead=bool(src.get('translation_model') and src.get('scoped_identifier') and re.match(re.escape(src['scoped_identifier'])+r'\b',sentence,re.I))
+     identifier=(src.get('scoped_identifier') if src.get('translation_model') else '') or (profile.get('native_name','') if hosting else '')
+     named_lead=bool(identifier and re.match(re.escape(identifier)+r'\b',sentence,re.I))
      if not first or not (first.group().isupper() or first.group().isdigit() or named_lead):continue
      context_text=sentences(sentence)[0] if connected_block else sentence
      if context_dependent_sentence(context_text):continue
@@ -822,11 +852,11 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      sentence_terms=grounding_terms(sentence,lang);combined=sentence_terms|title_terms
      topic_hits=len(combined&object_terms);needed=min(2,len(object_terms))
      if object_terms&bottle_words and combined&container_words:topic_hits=max(topic_hits,min(2,len(object_terms)))
-     if focus and not human and not (sentence_terms&focus or src.get('strict_translated_scope') and scope_hits):continue
+     if focus and not human and not (diagram or sentence_terms&focus or src.get('strict_translated_scope') and scope_hits):continue
      direct_topic=(human or bool(definition)) and si==0 and paragraph_index<5 or bool(sentence_terms&object_terms);process_overlap=process_signal(sentence,lang) if process_intent else 0
      if definition and si==0:topic_hits=max(topic_hits,needed)
      if needed and topic_hits<needed and not scoped_process_step:continue
-     if not process_intent and object_terms and (not direct_topic or (lang=='en' and not definition and not grounding_terms(' '.join(words[:6]),lang)&object_terms)):continue
+     if not process_intent and not diagram and object_terms and (not direct_topic or (lang=='en' and not definition and not grounding_terms(' '.join(words[:6]),lang)&object_terms)):continue
      if lang=='en' and not human and not definition and not process_intent and unsupported_qualifier(sentence,topic,sources):continue
      if process_intent and not definition and not scoped_process_step and (not process_overlap or not direct_topic or not visual_actions(sentence)):continue
      if process_intent and not (visual_actions(sentence)-{'production'}) and not (si==0 and source_position<4 and process_definition(sentence)):continue
@@ -864,6 +894,8 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    for slot in slots:
     key=(slot['source_index'],slot['text']);slot['source_position']=source_positions[key];slot['source_sentence']=source_spans[key]
     slot['process_intent']=process_intent
+    if distinct_diagrams and (pronunciation:=cited_pronunciation(sources[0],lang)):
+     slot['spoken_text']=apply_pronunciation(slot['text'],pronunciation)
    if process_intent and not definition and not re.search(r'histor|ancient|истори|істор|dziej',topic,re.I):
     stage_order={'heat':0,'shape':1,'fire':2,'cool':3,'decorate':4,'inspect':5}
     return sorted(slots,key=lambda x:(max((stage_order[action] for action in visual_actions(x['text']) if action in stage_order),default=0),x['source_index'],x['source_position']))
@@ -874,7 +906,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    if process_intent:expanded=order_process_slots(expanded)
    return narration_digest(lang,expanded) not in excluded_narrations
   if definition or scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
-   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening else None,natural=bool(definition),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations else None)
+   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening else None,natural=bool(definition),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations else None,distinct_diagrams=distinct_diagrams)
   return ordered(chosen)
 def source_cache_key(topic,lang):
  version='v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
@@ -916,20 +948,23 @@ def indexed_english_articles(query):
   return []
  except (OSError,ValueError):return []
 
-def article_supports_query(article,query):
+def article_supports_query(article,query,lang='en'):
  def terms(text):
-  folded=''.join(char for char in unicodedata.normalize('NFKD',text) if not unicodedata.combining(char))
-  return grounding_terms(folded,'en')
+  if lang=='en':
+   text=''.join(char for char in unicodedata.normalize('NFKD',text) if not unicodedata.combining(char))
+  return grounding_terms(text,lang)
  required=terms(query)
  if not required:return False
  title=article['title']
  # Model making and simulations describe a different subject from the
  # corresponding real-world activity unless that qualifier was requested.
- qualifiers=r'\b(?:scale models?|toys?|miniatures?|simulat\w*)\b'
+ qualifiers=r'\b(?:scale models?|toys?|miniatures?|simulat\w*|miniatur\w*|zabawk\w*|симуляц\w*|мініатюр\w*|миниатюр\w*|іграш\w*|игруш\w*)\b'
  if re.search(r'^models?\b|'+qualifiers,title,re.I) and not re.search(r'\bmodels?\b|'+qualifiers,query,re.I):return False
- needs_manufacture=bool(re.search(MANUFACTURING_EN,query,re.I))
+ def has_process(text):
+  return bool(re.search(MANUFACTURING_EN,text,re.I)) if lang=='en' else manufacturing_intent(text)
+ needs_manufacture=has_process(query)
  return any(required<=terms(title+' '+paragraph) and
-            (not needs_manufacture or re.search(MANUFACTURING_EN,title+' '+paragraph,re.I))
+            (not needs_manufacture or has_process(title+' '+paragraph))
             for paragraph in article['text'].splitlines())
 
 def translated_article(reference,lang,query=''):
@@ -951,12 +986,13 @@ def translated_article(reference,lang,query=''):
  view=cache_fetch(key,translate)
  return [source|view] if view else []
 
-def translated_research_sources(topic,lang,duration=None):
+def translated_research_sources(topic,lang,duration=None,excluded_url=''):
  from source_translation import QUERY_MODEL,configured_for,english_query,query_configured_for
  if not configured_for(lang):return []
  identifier=topic_identifier(topic)
  reference=identifier_article(identifier,lang) if identifier else {}
  if reference.get('language')=='en' and not reference.get('native_title'):
+  if excluded_url and reference.get('url')==excluded_url:return []
   return translated_article({**reference,'scoped_identifier':identifier},lang)
  if not query_configured_for(lang):return []
  query=cache_fetch('search-query-en-v2|'+QUERY_MODEL+'|'+lang+'|'+topic,lambda:translated_search_query(topic,lang,english_query))
@@ -965,6 +1001,7 @@ def translated_research_sources(topic,lang,duration=None):
  checked=set()
  for discover in (lambda:candidates,lambda:indexed_english_articles(query)):
   for candidate in discover():
+   if excluded_url and candidate['url']==excluded_url:continue
    title=source_title_key(candidate['title'])
    if title in checked:continue
    checked.add(title)
@@ -1009,6 +1046,38 @@ def load_sources(topic,lang,duration=None):
  occupation=occupational_research(topic,lang,duration)
  if occupation:return occupation
  return load_wikipedia_sources(topic,lang,duration)
+
+def alternate_process_sources(topic,lang,duration,primary):
+ # For a broad material or product request, a separately cited production
+ # method can provide a complete storyboard when the overview cannot.
+ subject=manufacturing_subject(topic,lang)
+ if len(grounding_terms(subject,lang))!=1 or topic_identifier(subject) or primary.get('source_type'):return []
+ if primary.get('translation_model'):
+  return translated_research_sources(topic,lang,duration,excluded_url=primary['url'])
+ from storyboard import ensure_source
+ try:
+  candidates=cache_fetch(source_cache_key(topic,lang),lambda:wikipedia(topic,lang))
+  for candidate in candidates:
+   if candidate['url']==primary['url'] or not article_supports_query(candidate,topic,lang):continue
+   if re.search(r'\b(?:history|historical|ancient|medieval|histori\w*|dziej\w*|істор\w*|истор\w*)\b',candidate['title'],re.I):continue
+   source=dict(candidate)
+   try:ensure_source([source],lang,sys.modules[__name__])
+   except ValueError:continue
+   if not source.get('revision_id') or source.get('revision_url')==primary.get('revision_url') and primary.get('revision_url'):continue
+   if not article_supports_query(source,topic,lang):continue
+   profile=entity_profile([source],lang)
+   if not profile.get('id') or profile.get('kind')=='human' or named_place_subject(profile):continue
+   if subject_rejected(topic,lang,profile['id']):continue
+   source['entity_profile']=profile
+   plan=plan_script([source],topic,lang,duration)
+   if not plan or not plan[0].get('process_intent'):continue
+   script=' '.join(slot['text'] for slot in plan)
+   if natural_duration_ms(script,lang)>=scene_narration_floor([source],topic,duration):
+    return [source]
+ except urllib.error.HTTPError as error:
+  if error.code==429:raise ValueError('Wikipedia temporarily rate-limited (HTTP 429); alternative source search stopped') from error
+  raise
+ return translated_research_sources(topic,lang,duration,excluded_url=primary['url'])
 
 def load_wikipedia_sources(topic,lang,duration=None):
  current=ROOT/'cache'/(hashlib.sha256(source_cache_key(topic,lang).encode()).hexdigest()+'.json')
@@ -1098,6 +1167,8 @@ def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=(
  limit=int(min(max_beats or 100,max(2,duration//5)))
  preferred=min(limit,max(2,int((max_beats*5 if max_beats else duration)//10)))
  counts=list(range(preferred,0,-1))+list(range(preferred+1,limit+1)) if structured else range(int(min(max_beats or 100,max(2,duration//(5 if process_intent else 7)))),1,-1)
+ if sources and sources[0].get('schematic_plan'):
+  counts=[count for count in counts if count*3>=(max_beats or duration//5)]
  plans=[]
  for count in counts:
   options={'excluded_narrations':excluded_narrations,'max_beats':int(max_beats or duration//5)} if structured and excluded_narrations else {}
@@ -1127,6 +1198,7 @@ def shot_beats(shot_count,beat_count):
  return [index*beat_count//shot_count for index in range(shot_count)]
 
 class ShotCapacityError(ValueError):pass
+class SchematicPlanRequired(ValueError):pass
 class IllustratedNarrationUnavailable(ValueError):pass
 
 class PhotoPoolTooSmall(ShotCapacityError):
@@ -1781,6 +1853,10 @@ def visual_actions(text):
  return {key for key,pattern in patterns.items() if re.search(pattern,text or '',re.I)}
 def scene_actions(text):
  actions=visual_actions(text)
+ # A kiln is equipment. When a caption describes cooling or annealing in
+ # one, require cooling evidence unless the caption also specifies firing.
+ firing=r'\b(?:fired|firing|wypa[lł]\w*|випал\w*|обжиг\w*|обжига\w*)\b'
+ if {'cool','fire'}<=actions and not re.search(firing,text,re.I):actions.remove('fire')
  # The main operation takes precedence over auxiliary heat/vacuum in a clause.
  for action in ('press','drain','cut','mix','melt','fire','dry','inspect','cool','shape','decorate','heat'):
   if action in actions:return {action}
@@ -2418,12 +2494,33 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
  return None
 
 def narration_digest(lang,slots):
- spoken=selected_voice_request(lang,' '.join(slot['text'] for slot in slots))['input']['text']
+ spoken=selected_voice_request(lang,' '.join(slot.get('spoken_text',slot['text']) for slot in slots))['input']['text']
  return hashlib.sha256(spoken.encode()).hexdigest()
+
+def schematic_narration_target(topic,lang,duration):
+ target=duration*950
+ with connect() as db:
+  recorded=db.execute("""SELECT v.job_id,v.receipt FROM voice_attempts v JOIN jobs j ON j.id=v.job_id
+      WHERE j.topic=? AND j.language=? AND j.duration_s=? AND v.voice=? AND v.state='measured'
+      ORDER BY v.rowid DESC LIMIT 4""",(topic,lang,duration,SELECTED_VOICES[lang][1])).fetchall()
+ for row in recorded:
+  try:
+   receipt=json.loads(row['receipt']);digest=receipt['text_sha256']
+   if not safe_id(row['job_id']) or not re.fullmatch('[a-f0-9]{64}',digest) or not receipt['duration_ms']:continue
+   evidence=json.loads((RENDER/row['job_id']/('verified-input-'+digest[:16]+'.json')).read_text())
+   text=evidence['spoken_text']
+   if evidence['voice']!=SELECTED_VOICES[lang][1] or hashlib.sha256(text.encode()).hexdigest()!=digest:continue
+   if not evidence['visuals'] or not all(item.get('media_type')=='diagram' for item in evidence['visuals']):continue
+   return target*natural_duration_ms(text,lang)/receipt['duration_ms']
+  except (OSError,ValueError,TypeError,KeyError):continue
+ return target
 
 def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction,minimum_estimate=0):
  if source_overview_mode(sources):
-  target=duration*950
+  schematic=bool(sources and sources[0].get('schematic_plan'))
+  target=schematic_narration_target(topic,lang,duration) if schematic else duration*950
+  budgets=[planning_seconds]
+  if schematic:budgets.insert(0,target/950)
   best=None;probed=set();digests=set()
   views=[sources]
   if sources and lang=='en' and sources[0].get('source_type')=='government occupation':
@@ -2432,8 +2529,8 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
    if shorter_occupation_intro(intro)!=intro:
     views.append([{**sources[0],'short_occupation_intro':True},*sources[1:]])
   for view_index,source_view in enumerate(views):
-   for offset in (0,.5,-.5,1.5,-1.5,3,-3,5,-5):
-    budget=max(5,min(90,planning_seconds+direction*offset))
+   for base,offset in ((base,offset) for base in budgets for offset in (0,.5,-.5,1.5,-1.5,3,-3,5,-5)):
+    budget=max(5,min(90,round(base+direction*offset,2)))
     key=(view_index,budget)
     if key in probed:continue
     probed.add(key)
@@ -2442,7 +2539,7 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
     digest=narration_digest(lang,candidate)
     if digest in seen or digest in digests:continue
     digests.add(digest)
-    predicted=natural_duration_ms(' '.join(slot['text'] for slot in candidate),lang)
+    predicted=natural_duration_ms(' '.join(slot.get('spoken_text',slot['text']) for slot in candidate),lang)
     if predicted<minimum_estimate:continue
     error=abs(predicted-target)
     if error<=duration*15:return candidate,budget
@@ -2469,6 +2566,8 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
   try:
    before_send(slots)
    return slots
+  except SchematicPlanRequired:
+   slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction)
   except ImageServiceError as error:
    global IMAGE_SERVICE_RETRIES
    if error.status!=503 or IMAGE_SERVICE_RETRIES>=2:raise
@@ -2496,7 +2595,7 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
       if any(len(name)>=3 and phrase_in(name,sentence) for name in names) and sentence not in excluded:excluded.append(sentence)
    minimum=scene_narration_floor(sources,topic,duration)
    slots=[] if seen else plan_script(sources,topic,lang,planning_seconds,max_beats=duration//5)
-   if seen or (minimum and (not slots or natural_duration_ms(' '.join(slot['text'] for slot in slots),lang)<minimum)):
+   if seen or (not slots and source_overview_mode(sources)) or (minimum and (not slots or natural_duration_ms(' '.join(slot['text'] for slot in slots),lang)<minimum)):
     slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction,minimum_estimate=minimum)
  raise IllustratedNarrationUnavailable('Scene planning exhausted its bounded source alternatives before synthesis')
 
@@ -2518,7 +2617,7 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   if not slots or len(slots)>duration//5:raise IllustratedNarrationUnavailable('no complete source narration fits the natural speaking budget')
   if before_send is not None:
    slots=prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen,direction)
-  script=' '.join(slot['text'] for slot in slots);spoken=selected_voice_request(lang,script)['input']['text'];identity=hashlib.sha256(spoken.encode()).hexdigest()
+  script=' '.join(slot.get('spoken_text',slot['text']) for slot in slots);spoken=selected_voice_request(lang,script)['input']['text'];identity=hashlib.sha256(spoken.encode()).hexdigest()
   measured_plan=completed_plan and identity==narration_digest(lang,completed_plan)
   minimum=scene_narration_floor(sources,topic,duration)
   if minimum and not measured_plan and natural_duration_ms(script,lang)<minimum:
@@ -2546,7 +2645,7 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
  release_pixel_verifier()
  final=VOICE/jid/'final.mp3';final.parent.mkdir(parents=True,exist_ok=True)
  with final.open('xb') as output:output.write(path.read_bytes())
- scene_inputs=[{'scene_uuid':str(uuid.uuid5(uuid.UUID(jid),'spoken:'+str(i))),'scene_key':str(i),'narration':slot['text']} for i,slot in enumerate(slots)]
+ scene_inputs=[{'scene_uuid':str(uuid.uuid5(uuid.UUID(jid),'spoken:'+str(i))),'scene_key':str(i),'narration':slot.get('spoken_text',slot['text'])} for i,slot in enumerate(slots)]
  payload={'language_code':lang,'narration':script,'audio_sha256':measured['audio_sha256'],'audio_duration_ms':actual,'scenes':scene_inputs}
  update(jid,stage='alignment',progress=55,message='Aligning captions to the exact selected voice recording')
  request=urllib.request.Request(WORKER+'/alignments/'+jid,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='POST')
@@ -2557,10 +2656,14 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   except (ValueError,AttributeError):failure={}
   message=failure.get('message','')
   raw_alignment=DATA/'alignments'/jid/'whisper.json'
-  if error.code!=422 or 'lexical tokens do not reconstruct' not in message or not raw_alignment.is_file():raise ValueError('Narration alignment failed: '+(message or 'HTTP '+str(error.code))) from error
+  from schematics import transcript_aliases
+  aliases=transcript_aliases(sources[0],lang,script) if sources[0].get('schematic_plan') else {}
+  tokenizer_issue='lexical tokens do not reconstruct' in message
+  alias_issue=bool(aliases and ('lexical coverage below' in message or 'lexical alignment coverage below' in message))
+  if error.code!=422 or not (tokenizer_issue or alias_issue) or not raw_alignment.is_file():raise ValueError('Narration alignment failed: '+(message or 'HTTP '+str(error.code))) from error
   from alignment_core import _build_scene_timings
-  recovered=_build_scene_timings(script,scene_inputs,json.loads(raw_alignment.read_text()),actual)
-  alignment={'status':'ready','audio_sha256':measured['audio_sha256'],**recovered,'tokenizer_recovery':'project apostrophe-normalized lexical tokens; no provider resend'}
+  recovered=_build_scene_timings(script,scene_inputs,json.loads(raw_alignment.read_text()),actual,observed_aliases=aliases)
+  alignment={'status':'ready','audio_sha256':measured['audio_sha256'],**recovered,'tokenizer_recovery':'strict local lexical alignment; no provider resend','transcript_aliases':aliases}
   (raw_alignment.parent/'factory-recovered.json').write_text(json.dumps(alignment,ensure_ascii=False,indent=2))
  timings=alignment.get('scene_timings',[])
  if alignment.get('status')!='ready' or alignment.get('audio_sha256')!=measured['audio_sha256'] or alignment.get('global_coverage',0)<.95 or len(timings)!=len(slots):raise ValueError('selected voice alignment did not cover the complete narration')
@@ -2835,6 +2938,45 @@ def beat_source(slot,source):
  return {**evidence,'source_language':source['source_language'],
          'source_revision_url':source['revision_url'],'translation_model':source['translation_model']}
 
+def prepare_schematics(jid,sources,lang,duration,slots,provenance):
+ from schematics import diagram_views,draw_diagram,LABELS
+ from storyboard import SceneUnavailable
+ offered=set()
+ views=[]
+ for slot,proof in zip(slots,provenance,strict=True):
+  source=sources[slot['source_index']]
+  citation=source.get('revision_url')
+  available=[view for view in diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang) if view not in offered] if source.get('revision_id') and citation else []
+  if len(available)<2:raise SceneUnavailable(slot,'The source passage does not support two different workflow diagram views')
+  offered.update(available)
+  views.append(available)
+ count=max(duration//5,2*len(slots))
+ if sum(map(len,views))<count:raise SceneUnavailable(slots[-1],'Too few distinct source-linked diagram views')
+ layout=storyboard_beats(count,[{**slot,'visual_shot_cap':len(items)} for slot,items in zip(slots,views,strict=True)])
+ per_beat=[layout.count(index) for index in range(len(slots))]
+ first=[layout.index(index) for index in range(len(slots))]
+ diagram_rows=[];selected=[]
+ for index,beat in enumerate(layout):
+  slot=slots[beat];source=sources[slot['source_index']]
+  style,labels=views[beat][index-first[beat]]
+  shot=str(uuid.uuid4());folder=VISUAL/jid/shot;folder.mkdir(parents=True,exist_ok=False)
+  raw=folder/'diagram.png';final=folder/'selected.jpg'
+  citation=source['revision_url'];draw_diagram(raw,style,labels,citation,lang,font,wrap)
+  label=LABELS[lang][0]+' · '+' / '.join(labels)
+  row={'provider':'studio schematic','id':hashlib.sha256(raw.read_bytes()).hexdigest(),
+       'media_type':'diagram','alt':label,'creator':'Universal Video Factory','creator_url':'https://studio.hodor.com.pl/',
+       'source_url':citation,'license':OUTPUT_LICENSE['name'],'license_url':OUTPUT_LICENSE['url'],
+       'changes':'Original diagram based on the cited text; source is not an image.',
+       'caption':slot['text'],'article_title':source['title'],'article_url':source['url'],
+       'schematic_verification':{'passed':True,'revision_url':citation,'labels':list(labels),'layout':style}}
+  make_card(raw,slot['text'],final)
+  sha=hashlib.sha256(final.read_bytes()).hexdigest();row['asset_sha256']=sha
+  diagram_rows.append(row);selected.append({'shot':shot,'path':final,'hash':sha,'row':row})
+ update(jid,stage='visuals',message='Prepared original diagrams with cited source passages')
+ return {'selected':selected,'visual_rows':diagram_rows,'media_topic':sources[0]['title'],
+         'beat_count':len(slots),'beat_for_shot':layout,'shots_per_beat':per_beat,'first_shot':first,
+         'script':' '.join(slot['text'] for slot in slots)}
+
 def run_job(jid):
  j=get_job(jid);topic=j['topic'];lang=j['language'];duration=j['duration_s']
  try:
@@ -2867,11 +3009,20 @@ def run_job(jid):
    update(jid,status='needs_input',stage='research',progress=0,message='The sources could not support a complete script covering the requested focus and duration.',error=None,manifest=json.dumps(partial,ensure_ascii=False));return
   visual_state={}
   def before_send(planned_slots):
+   from schematics import workflow_profile
+   from storyboard import SceneUnavailable
    provenance=[beat_source(slot,sources[slot['source_index']]) for slot in planned_slots]
    shutil.rmtree(VISUAL/jid,ignore_errors=True)
-   prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)
+   if sources[0].get('schematic_plan'):
+    prepared=prepare_schematics(jid,sources,lang,duration,planned_slots,provenance)
+   else:
+    try:prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)
+    except (ShotCapacityError,SceneUnavailable):
+     if not workflow_profile(sources[0].get('entity_profile',{})):raise
+     sources[0]['schematic_plan']=True
+     raise SchematicPlanRequired('Plan distinct source-linked diagram scenes') from None
    visual_state.clear();visual_state.update(prepared)
-   spoken=selected_voice_request(lang,' '.join(slot['text'] for slot in planned_slots))['input']['text'];text_hash=hashlib.sha256(spoken.encode()).hexdigest()
+   spoken=selected_voice_request(lang,' '.join(slot.get('spoken_text',slot['text']) for slot in planned_slots))['input']['text'];text_hash=hashlib.sha256(spoken.encode()).hexdigest()
    evidence={'phase':'images verified before synthesis','job_id':jid,'voice':SELECTED_VOICES[lang][1],'spoken_text':spoken,'text_sha256':text_hash,'beats':[{**{key:slot.get(key) for key in ('text','source_index','source_sentence','source_position','visual_targets')},**source_proof} for slot,source_proof in zip(planned_slots,provenance,strict=True)],'visuals':prepared['visual_rows'],'sources':[{'title':source['title'],'url':source['url'],'revision_url':source.get('revision_url')} for source in sources],'implementation_hashes':implementation_hashes()}
    evidence_dir=RENDER/jid;evidence_dir.mkdir(parents=True,exist_ok=True)
    evidence_path=evidence_dir/('verified-input-'+text_hash[:16]+'.json')
@@ -2881,16 +3032,19 @@ def run_job(jid):
   try:
    narration=prepare_selected_narration(sources,topic,lang,jid,duration,before_send=before_send)
   except (IllustratedNarrationUnavailable,ShotCapacityError,SceneUnavailable):
-   if sources[0].get('source_type')!='government occupation':raise
    with connect() as db:
     if db.execute('SELECT 1 FROM voice_attempts WHERE job_id=? LIMIT 1',(jid,)).fetchone():raise
-   alternatives=relevant_sources(load_wikipedia_sources(topic,lang,duration),topic,lang)
-   if not alternatives or subject_rejected(topic,lang,alternatives[0].get('entity_profile',{}).get('id')):raise
-   from occupational_sources import subject
-   primary=alternatives[0]
-   identity=[primary['title'],primary.get('visual_title',''),*primary.get('native_aliases',[])]
-   if not any(grounding_terms(subject(topic),lang)<=grounding_terms(name,lang) for name in identity):raise
-   primary['occupational_duties_only']=True
+   if sources[0].get('source_type')=='government occupation':
+    alternatives=relevant_sources(load_wikipedia_sources(topic,lang,duration),topic,lang)
+    if not alternatives or subject_rejected(topic,lang,alternatives[0].get('entity_profile',{}).get('id')):raise
+    from occupational_sources import subject
+    primary=alternatives[0]
+    identity=[primary['title'],primary.get('visual_title',''),*primary.get('native_aliases',[])]
+    if not any(grounding_terms(subject(topic),lang)<=grounding_terms(name,lang) for name in identity):raise
+    primary['occupational_duties_only']=True
+   else:
+    alternatives=alternate_process_sources(topic,lang,duration,sources[0])
+    if not alternatives or subject_rejected(topic,lang,alternatives[0].get('entity_profile',{}).get('id')):raise
    sources=alternatives
    SEARCH_QUERIES['commons'].clear()
    update(jid,message='Checking another cited source for a complete illustrated scenario')
@@ -2904,7 +3058,7 @@ def run_job(jid):
   for i,item in enumerate(selected):
    beat=beat_for_shot[i];beat_start=beat_starts[beat];end=target if i==visual_count-1 else beat_start+slot_targets[beat]*(i-first_shot[beat]+1)//shots_per_beat[beat];end=round(end/100)*100;spoken_end=min(target,slots[beat]['speech_end_ms']);speech_start=max(cursor,slots[beat]['speech_start_ms']);speech_end=min(end,spoken_end,audio_ms)
    if speech_end<=speech_start:speech_start=cursor;speech_end=min(end,cursor+1)
-   scenes.append({'scene_uuid':str(uuid.uuid4()),'shot_uuid':item['shot'],'visual_asset_id':str(uuid.uuid4()),'media_type':'photo','asset_sha256':item['hash'],'asset_path':str(item['path']),'asset_width':1080,'asset_height':1920,'scene_order':i+1,'segment_start_ms':cursor,'segment_end_ms':end,'speech_start_ms':speech_start,'speech_end_ms':speech_end})
+   scenes.append({'scene_uuid':str(uuid.uuid4()),'shot_uuid':item['shot'],'visual_asset_id':str(uuid.uuid4()), 'media_type':item['row'].get('media_type','photo'),'asset_sha256':item['hash'],'asset_path':str(item['path']),'asset_width':1080,'asset_height':1920,'scene_order':i+1,'segment_start_ms':cursor,'segment_end_ms':end,'speech_start_ms':speech_start,'speech_end_ms':speech_end})
    cursor=end
   update(jid,stage='render',progress=80,message='Rendering 1080×1920 MP4 and decoding the complete file')
   attribution=output_credits([sources[index] for index in sorted({slot['source_index'] for slot in slots})],visual_rows)
@@ -2913,7 +3067,7 @@ def run_job(jid):
   full=subprocess.run(['ffmpeg','-nostdin','-v','error','-i',str(video),'-f','null','-'],capture_output=True,text=True,timeout=150)
   if full.returncode:raise ValueError('full MP4 decode failed')
   if not rendered.get('qa_passed'):raise ValueError('media-worker render QA failed')
-  manifest={'version':'universal-1','output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'pixel_verification':x['pixel_verification'],'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True,'all_images_pixel_checked':all(x['pixel_verification']['passed'] for x in visual_rows),'all_images_photographically_screened':all(x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'scene_plan_version':'source-linked-v2','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
+  manifest={'version':'universal-1','output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'media_type':x.get('media_type','photo'),'pixel_verification':x.get('pixel_verification'),'schematic_verification':x.get('schematic_verification'),'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True, 'all_images_pixel_checked':all(x.get('pixel_verification',{}).get('passed') for x in visual_rows),'all_images_photographically_screened':all(x.get('pixel_verification',{}).get('photographic_screen',{}).get('passed') for x in visual_rows),'all_visuals_verified':all(x.get('schematic_verification',{}).get('passed') if x.get('media_type')=='diagram' else x['pixel_verification']['passed'] and x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'schematic_shots':sum(x.get('media_type')=='diagram' for x in visual_rows),'scene_plan_version':'source-linked-v2','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
   (RENDER/jid/'universal-manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
   shutil.rmtree(VISUAL/jid,ignore_errors=True);shutil.rmtree(VOICE/jid,ignore_errors=True);shutil.rmtree(ROOT/'tmp'/jid,ignore_errors=True)
   update(jid,status='ready',stage='review',progress=100,message='MP4 ready for review; listening approval pending',manifest=json.dumps(manifest,ensure_ascii=False),error=None)

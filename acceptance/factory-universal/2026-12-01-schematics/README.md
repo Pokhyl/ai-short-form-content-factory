@@ -1,0 +1,23 @@
+# Source-linked workflow diagrams
+
+The owner approved labelled diagrams when suitable licensed photographs are unavailable. This candidate applies that fallback to supported workflow software. It checks the current source revision and requires the same supported relation in the original passage and the caption. The initial relationships cover automation, links between applications and services, and hosting options. A leading hosting pronoun can refer back to the product named in the immediately preceding source paragraph. The narration retains the original span in the manifest.
+
+The renderer labels each diagram, displays its source revision and records it as a diagram in the manifest and media credits. Diagram verification and photograph pixel screening remain separate. The renderer still validates the original narration recording, exact frame count, complete timeline, media hashes and embedded credits.
+
+The first live-resource test job `4a2212b7-04a2-427b-98ec-e757498d85b1` reached diagram planning but lacked enough independent views for a comparison about hosted competitors. No synthesis request was made. After rejecting that caption, a source-grounded script could cover automation, node connections and documented hosting options at a nearby planning budget. The worker now checks those bounded alternatives if a scene rejection leaves no exact-budget overview.
+
+Job `ce6887c7-cc8e-4253-b80f-09b31b1f9e81` verified nine diagrams. Its native recording measured 57.408 seconds against a 45-second request, so it emitted no MP4. The follow-up can retain complete capability clauses and cite their full original sentence. Diagram planning budgets can calibrate from a same-topic measured native recording whose voice, text hash and diagram provenance are recorded.
+
+Jobs `342ee1ee-c60f-4a6b-b662-e53ed63e2cda` and `578d37fd-6b0b-49d9-ba08-5afa8d28aa51` made no voice sends. They exposed duplicate diagram relationships and a useful complete script outside the initial estimate range. Diagram planning now requires distinct relationships across beats and can select a budget around the measured target.
+
+The paper photography control `e405a898-8e37-4352-bbe1-57048845d20b` produced a byte-identical repeat of the previously inspected 900-frame photo render. Runtime and mixed-media FFmpeg checks passed.
+
+Job `6c05f7a4-d6cf-4d1a-882d-a6dcd39542a2` measured three distinct recordings at 31.896, 53.208 and 45.864 seconds. Its 45-second output was withheld. Job `895ceeb9-92cf-44ad-8f58-00f6da425041` exposed a mode transition issue. Reusing an incompatible photo script could exclude a whole source passage before the diagram planner considered its supported variants. The transition now requests a fresh diagram plan without treating the original source passage as unavailable.
+
+Job `5ff3cbea-6eff-4d3b-8b81-8bc943901cc8` reached the requested speech interval at 43.776 seconds. The media worker rejected its transcript, which omitted most of the opening. The factory can apply a cited pronunciation of the software name to the audio and alignment inputs while retaining its normal spelling in the captions. Job `399ff54c-c1f7-4dc4-8992-1c29453d2e73` exercised that route with three recordings between 24.336 and 38.568 seconds, all below the delivery window. The follow-up can illustrate a separate passage where both source and caption attest to supported languages in a code node.
+
+A pinned capability passage can participate in diagram planning without repeating the product name. The complete script still has to meet the requested topic scope. A read-only probe found a four-beat plan for automation, connections, hosting and the code node.
+
+Job `61d5a2c3-a8e4-4929-ae5c-ac02f8590e6b` reached 41.976 seconds of native narration. Its ASR output used the written product identifier and Cyrillic spellings of the programming languages. Strict local alignment with the documented aliases applied to complete timed words recovered 0.994141 global coverage across four beats from the same raw transcript. Global and scene thresholds were unchanged.
+
+The final staged job `932e3ea1-5b5f-48a0-8ecf-d65c6042e436` produced 1,350 frames at 45.000 seconds, nine distinct labelled diagrams, the selected Ukrainian voice at its original speed and 0.967181 alignment coverage. The native recording measured 43.608 seconds. All nine actual midpoint frames were inspected. The diagrams show the four cited relationships and a visible revision link. The translated captions are readable and preserve the source claims. Two phrases in the hosting and code-node passages retain awkward machine-translated wording. No listening approval was performed.

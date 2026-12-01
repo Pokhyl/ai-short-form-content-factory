@@ -23,8 +23,10 @@ def check():
   bad=copy.deepcopy(payload);bad['scenes'][1]['asset_path']=bad['scenes'][0]['asset_path'];bad['scenes'][1]['asset_sha256']=bad['scenes'][0]['asset_sha256']
   try:render(jid,bad,data);raise AssertionError('duplicate image accepted')
   except ValueError as error:assert 'duplicated' in str(error)
+  scenes[-1]['media_type']='diagram'
   receipt=render(jid,payload,data)
   assert receipt['frame_count']==450 and receipt['duration_ms']==15000 and all(receipt['qa_gates'].values())
+  assert [segment['media_type'] for segment in receipt['segments']]==['photo','photo','photo','diagram']
   subprocess.run(['ffmpeg','-nostdin','-v','error','-i',receipt['storage_path'],'-f','null','-'],check=True,capture_output=True,timeout=30)
   assert (data/'renders'/jid/'credits.txt').is_file()
   assert 'Example contributors' in probe(receipt['storage_path'])['format']['tags']['comment']

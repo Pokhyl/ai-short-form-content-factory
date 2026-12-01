@@ -2,6 +2,22 @@ import app
 import storyboard
 
 def check():
+ from schematics import apply_pronunciation,cited_pronunciation,diagram_views
+ workflow={'id':'Q123','name':'Example','visual_description':'a workflow automation platform'}
+ intro='Example is a workflow automation platform.'
+ nodes='It connects nodes for applications and services in a workflow.'
+ assert len(diagram_views(workflow,intro,intro,'en'))==3
+ assert not diagram_views(workflow,intro,'Example is a city.','en')
+ assert not diagram_views(workflow,'The company has investors.','The company has investors.','en')
+ assert not diagram_views({'id':'Q123','name':'Example'},intro,intro,'en')
+ assert set(diagram_views(workflow,intro,intro,'en')).isdisjoint(diagram_views(workflow,nodes,nodes,'en'))
+ extension='Users can write JavaScript or Python in a code node.'
+ assert len(diagram_views(workflow,extension,extension,'en'))==3
+ assert not diagram_views(workflow,extension,'Users can run JavaScript in a code node.','en')
+ source={'entity_profile':{'native_name':'X8X'},'text':'X8X (вимовляється «x-вісім-x») — платформа.'}
+ pronunciation=cited_pronunciation(source,'uk')
+ assert pronunciation==('X8X','ікс вісім ікс')
+ assert apply_pronunciation('X8X підключає сервіси.',pronunciation)=='ікс вісім ікс підключає сервіси.'
  from occupational_sources import Catalog,subject
  index=Catalog()
  index.feed('<a href="/ooh/production/woodworkers.htm">Woodworkers</a>'
@@ -46,6 +62,40 @@ def check():
    app.run_job('fixture-occupational-source-fallback')
    assert prepare.call_count==(1 if recorded_attempt else 2)
    assert alternate.call_count==(0 if recorded_attempt else 1)
+ main={'title':'Tile manufacturing','url':'https://en.wikipedia.org/wiki/Tile_manufacturing','text':'Tiles are manufactured from clay.'}
+ alternative={'title':'Ceramic tile forming','url':'https://en.wikipedia.org/wiki/Ceramic_tile_forming','text':'Tiles are manufactured by forming and firing clay.'}
+ unrelated={'title':'Ceramic tile history','url':'https://en.wikipedia.org/wiki/Ceramic_tile_history','text':'Tiles were manufactured here.'}
+ assert app.article_supports_query({'title':'Керамічна плитка','text':'Плитка проходить виготовлення на гончарному виробництві.'},'Виробництво плитки','uk')
+ assert not app.article_supports_query({'title':'Іграшкова плитка','text':'Плитка виготовляється для моделей.'},'Виробництво плитки','uk')
+ with (
+     patch.object(app,'cache_fetch',return_value=[main,unrelated,alternative]),
+     patch.object(storyboard,'ensure_source',side_effect=lambda sources,*args:sources[0].update(revision_id=123)),
+     patch.object(app,'entity_profile',return_value={'id':'Q123','kind':'concept'}),
+     patch.object(app,'subject_rejected',return_value=False),
+     patch.object(app,'plan_script',return_value=[{'text':alternative['text'],'process_intent':True}]),
+     patch.object(app,'natural_duration_ms',return_value=27000),
+ ):
+  assert app.alternate_process_sources('Tile manufacturing','en',30,main)[0]['title']==alternative['title']
+  assert not app.alternate_process_sources('Tile manufacturing in Odesa','en',30,main)
+  assert not app.alternate_process_sources('Tile manufacturing','en',30,{**main,'source_type':'government occupation'})
+ with patch.object(app,'translated_research_sources',return_value=[alternative]) as lookup:
+  assert app.alternate_process_sources('Виробництво плитки','uk',30,{**main,'translation_model':'local'})==[alternative]
+  lookup.assert_called_once_with('Виробництво плитки','uk',30,excluded_url=main['url'])
+ for recorded_attempt in (None,(1,)):
+  with (
+      patch.object(app,'get_job',return_value={'topic':'Tile manufacturing','language':'en','duration_s':30}),
+      patch.object(app,'google_connection_status',return_value={'ready':True}),patch.object(app,'update'),
+      patch.object(app,'load_sources',return_value=[main]),patch.object(app,'plan_script',return_value=[{'text':main['text']}]),
+      patch.object(app,'subject_rejected',return_value=False),patch.object(app,'connect') as db,
+      patch.object(app,'alternate_process_sources',return_value=[alternative]) as lookup,
+      patch.object(app,'prepare_selected_narration',side_effect=[failure,failure]) as prepare,
+      patch.object(app,'SEARCH_QUERIES',{'stock':set(),'commons':set()}),patch.object(app.shutil,'rmtree'),
+  ):
+   db.return_value.__enter__.return_value.execute.return_value.fetchone.return_value=recorded_attempt
+   app.run_job('fixture-alternate-process-source')
+   assert prepare.call_count==(1 if recorded_attempt else 2)
+   assert lookup.call_count==(0 if recorded_attempt else 1)
+   if not recorded_attempt:assert prepare.call_args.args[0]==[alternative]
  indexed_results=[
   {'url':'https://commons.wikimedia.org/wiki/File%3AWorking_with_wood.jpg','content':'Unused search excerpt'},
   {'url':'https://commons.wikimedia.org/wiki/File:Working_with_wood.jpg'},
@@ -1141,6 +1191,9 @@ def check():
  assert app.incidental_material_behavior('Після загартовування різання призведе до розлому скла.','Виробництво скла')
  assert not app.incidental_material_behavior('The sheets are cooled slowly to reduce internal stresses.','How sheets are made')
  assert not app.incidental_material_behavior('Annealed sheets have lower internal stresses.','Properties of sheets')
+ assert app.negated_process_statement('No air is blown into the glass.')
+ assert app.negated_process_statement('There is usually no pressing or firing.')
+ assert not app.negated_process_statement('Air is blown into the molten glass.')
  assert not app.process_scene_supported('Recycling reduces carbon dioxide emissions per tonne of waste.')
  assert app.process_scene_supported('Papermaking is the process of manufacturing paper and cardboard.')
  assert app.process_scene_supported('The tiles are fired in a kiln.')
@@ -1267,6 +1320,8 @@ def check():
  assert app.scene_actions(firing['text'])=={'fire'}
  assert app.scene_actions('The tiles are fired at a high temperature.')=={'fire'}
  assert app.scene_actions('Clay is dried on racks before it is fired in the kiln.')=={'fire'}
+ assert app.scene_actions('The sheets pass through a kiln where they are cooled and annealed.')=={'cool'}
+ assert app.scene_actions('The tiles are fired in the kiln and then cooled.')=={'fire'}
  painting={'text':'Кераміку розписують рослинним орнаментом без різких ліній.',
            'process_intent':True,'general_process_material':'ceramic'}
  assert app.scene_actions(painting['text'])=={'decorate'}

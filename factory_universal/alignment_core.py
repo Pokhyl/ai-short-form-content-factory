@@ -303,6 +303,7 @@ def _build_scene_timings(
     scenes,
     whisper_payload,
     audio_duration_ms,
+    observed_aliases=None,
 ):
     if not isinstance(narration, str) or not narration.strip():
         raise ValueError("narration is required")
@@ -329,6 +330,27 @@ def _build_scene_timings(
         raise ValueError(
             "whisper lexical tokens do not reconstruct the normalized transcript"
         )
+
+    if observed_aliases:
+        # Match complete timed words only. Preserve the observed start and
+        # end of each known spoken form and leave all other words untouched.
+        aliases = {normalize_alignment_text(form): normalize_alignment_text(canonical)
+                   for form, canonical in observed_aliases.items()}
+        normalized_tokens = []
+        index = 0
+        while index < len(tokens):
+            for end in range(min(len(tokens), index + 3), index, -1):
+                group = tokens[index:end]
+                observed = "".join(token["normalized"] for token in group)
+                if observed in aliases:
+                    normalized_tokens.append({**group[0], "normalized": aliases[observed], "end_ms": group[-1]["end_ms"]})
+                    index = end
+                    break
+            else:
+                normalized_tokens.append(tokens[index])
+                index += 1
+        tokens = normalized_tokens
+        transcript_normalized = "".join(token["normalized"] for token in tokens)
 
     scene_joined = " ".join(
         str(scene.get("narration") or "").strip()
