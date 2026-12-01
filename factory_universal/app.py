@@ -1523,8 +1523,10 @@ def insect_photo_identity(candidate,profile):
   if any(group<=words for group in groups):return True
  return False
 
+EXPLOSIVE_VOLCANIC_ACTIVITY=r'\b(?:explos\w*|pyroclastic (?:column|surge|flow)|(?:ash|tephra) (?:plume|cloud|column)|взрыв\w*|вибух\w*|eksplozj\w*)\b'
 VOLCANIC_FEATURES={
  'eruption':(r'\b(?:erupt\w*|ash plume|ash cloud|erupcj\w*|wybuch\w*|виверж\w*|изверж\w*|вулканічн\w* поп[іе]л\w*|вулканическ\w* пепел\w*)\b','an erupting volcano with a visible ash plume or lava fountain'),
+ 'explosive eruption':(EXPLOSIVE_VOLCANIC_ACTIVITY,'an explosive eruption with a visible ash column rising above a volcano'),
  'lava flow':(r'\b(?:lava flows?|molten lava|law[ayę] (?:płyn\w*|spływ\w*)|(?:потік|поток\w*) лав[иы]|лавов\w* (?:потік|поток\w*))\b','a lava flow or its solidified channel in a volcanic landscape'),
  'crater':(r'\b(?:craters?|calderas?|kratery?|krater\w*|kalder\w*|кратер\w*|кальдер\w*)\b','a volcanic crater or caldera seen from above or from its rim'),
  'fumarole':(r'\b(?:fumarol\w*|фумарол\w*)\b','a visible steam vent on a volcanic slope'),
@@ -1539,6 +1541,14 @@ def volcanic_subject(profile):
 
 def volcanic_features(text):
  return [feature for feature,(pattern,_) in VOLCANIC_FEATURES.items() if re.search(pattern,text,re.I)]
+
+def volcanic_scene_features(text):
+ features=[feature for feature in volcanic_features(text) if feature!='explosive eruption']
+ # A list of eruption types can use general eruption imagery. A scene
+ # describing explosions needs evidence of the explosive activity itself.
+ if re.search(r'\b(?:explosions?|взрыв\w*|вибух\w*|eksplozj\w*)\b',text,re.I):
+  return ['explosive eruption']
+ return features
 
 def conflicting_insect_identity(candidate,profile,features=()):
  # Hoverflies are often photographed on the same flowers as bees. Use the
@@ -1883,12 +1893,24 @@ def photo_score(p,slot,topic):
   if 'fossil' in depicted_features and 'fossil' not in insect_features and 'fossil' not in insect_scene_features(topic):return -1
  features=slot.get('volcanic_features',[])
  if volcanic_subject(profile):
+  alt=p.get('alt','')
+  description=alt.removeprefix(p.get('depiction','')).strip()
+  data_product=(r'\b(?:false[ -]colou?r|(?:ash|tephra) plume (?:height|concentration|mass loading)|'
+                r'superimposed (?:on|over|with) (?:a |the )?natural[ -]colou?r|colou?r corresponds to (?:the )?height)\b')
+  if re.search(data_product,alt,re.I) or re.fullmatch(r'\d{1,4}[-/]\d{1,2}[-/]\d{1,4}\.?',description):return -1
   alien_terrain=r'\b(?:on (?:mars|venus|mercury|the moon|io|titan)|martian (?:surface|crater|volcano|landscape)|lunar (?:surface|crater)|venusian (?:surface|crater|volcano))\b'
   if re.search(alien_terrain,p.get('alt',''),re.I) and not re.search(r'\b(?:mars|venus|mercury|moon|io|titan|martian|lunar|venusian)\b',topic,re.I):return -1
   material_sample=r'\b(?:volcan(?:o|ic) stones?|volcanic rock specimens?|volcanic rock samples?)\b'
   if not features and re.search(material_sample,p.get('alt',''),re.I) and not re.search(material_sample,topic,re.I):return -1
  if features:
-  observed=volcanic_features(p.get('alt','')+' '+' '.join(semantic_categories(p)))
+  alt=p.get('alt','')
+  direct_features=set(features)&{'eruption','explosive eruption'}
+  if direct_features:
+   title=p.get('depiction','')
+   description=alt.removeprefix(title).strip()
+   scene=' '.join((title,sentences(description)[0]))
+   if not direct_features<=set(volcanic_features(scene)):return -1
+  observed=volcanic_features(alt+' '+' '.join(semantic_categories(p)))
   if not set(features).intersection(observed):return -1
  if slot.get('visual_target'):
   target=slot['visual_target']
@@ -2018,6 +2040,7 @@ def pixel_check(raw,topic,slot,candidate=None):
     subject=VOLCANIC_FEATURES[features[0]][1]
     positives=['A photograph of '+VOLCANIC_FEATURES[feature][1]+'.' for feature in features]
     negatives=['A quiet mountain panorama with no volcanic activity.','A town, storefront, or street sharing a volcano name.'] if 'crater' not in features else ['A town, storefront, or street sharing a volcano name.']
+    if 'explosive eruption' in features:negatives.append('A quiet stream of glowing lava with no ash plume.')
    else:
     subject='a volcano in a natural landscape'
     positives=['A photograph of a volcanic cone rising above the surrounding landscape.','A natural volcanic crater or a volcanic eruption.']
@@ -2646,6 +2669,10 @@ def photo_selection_order(beat_for_shot,scene_slots,eligible_by_shot):
   return (ordinals[index]>=2,not specific,len(eligible_by_shot[index]),ordinals[index],index)
  return sorted(range(len(beat_for_shot)),key=priority)
 
+def reserved_photo_indexes(future_shots,assigned_indexes,eligible_by_shot,current_options):
+ return {assigned_indexes[index] for index in future_shots
+         if eligible_by_shot[index]<current_options}
+
 def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum):
  beat_count=len(slots)
  beat_for_shot=shot_beats(visual_count,beat_count);shots_per_beat=[beat_for_shot.count(index) for index in range(beat_count)];first_shot=[beat_for_shot.index(index) for index in range(beat_count)]
@@ -2667,7 +2694,7 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
    slot['place_features']=place_scene_features(slot['text'],lang)
    slot['place_detail_query']=place_detail_query(slot,slot['entity_profile'])
   if insect_subject(slot['entity_profile']):slot['insect_features']=insect_scene_features(slot['text'])
-  if volcanic_subject(slot['entity_profile']):slot['volcanic_features']=volcanic_features(slot['text'])
+  if volcanic_subject(slot['entity_profile']):slot['volcanic_features']=volcanic_scene_features(slot['text'])
   source=sources[slot['source_index']]
   slot['previous_scene_key']=(slot['text'],source['url'],source.get('revision_url'))
   if sources[0].get('english_search_topic'):slot['english_search_topic']=sources[0]['english_search_topic']
@@ -2719,13 +2746,14 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
  raw_cache=ROOT/'tmp'/jid/'scene-photo-cache';raw_cache.mkdir(parents=True,exist_ok=True)
  from photo_duplicates import fingerprint,duplicate
  fingerprints=[];selected_positions={}
- for i in photo_selection_order(beat_for_shot,scene_slots,eligible_by_shot):
+ selection_order=photo_selection_order(beat_for_shot,scene_slots,eligible_by_shot)
+ for position,i in enumerate(selection_order):
   for slot,ranked_options in shot_options[i]:
    # Reserve scarce images only for a stricter future constraint. Equal
    # subject constraints share a pool; reserving their unverified assignments
    # can falsely exhaust today's scene despite usable images in that pool.
    current_eligible=set(ranked_options)
-   reserved={index for future_index,index in enumerate(assigned_indexes[i+1:],i+1) if eligible_by_shot[future_index]<current_eligible}
+   reserved=reserved_photo_indexes(selection_order[position+1:],assigned_indexes,eligible_by_shot,current_eligible)
    assigned=assigned_indexes[i]
    ranked=([assigned] if assigned in current_eligible else [])+[index for index in ranked_options if index!=assigned and index not in reserved]
    context_key=photo_audit_context(media_topic,slot)

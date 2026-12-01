@@ -649,6 +649,23 @@ def check():
  quiet={**flowers,'alt':'A quiet volcano with a snow-covered cone','depiction':'File:Volcano in winter.jpg'}
  assert app.photo_score(quiet,volcano_slot,'volcano')<0
  assert app.photo_score({**quiet,'alt':'An ash cloud from the erupting volcano'},volcano_slot,'volcano')>=0
+ explosion='Гази накопичуються під тиском і відбуваються потужні вибухи.'
+ explosion_slot={**volcano_slot,'text':explosion,'volcanic_features':app.volcanic_scene_features(explosion)}
+ assert explosion_slot['volcanic_features']==['explosive eruption']
+ inactive={**quiet,'categories':['Category:Volcanic eruptions in Ecuador'],
+           'depiction':'File:Pichincha Volcano at Sunrise.jpg',
+           'alt':'File:Pichincha Volcano at Sunrise.jpg Mountain slopes under a blue sky. The volcano erupted in 1999.'}
+ assert app.photo_score(inactive,explosion_slot,'volcano')<0
+ assert app.photo_score({**inactive,'alt':'File:Pichincha Volcano at Sunrise.jpg An ash cloud from the erupting volcano.'},
+                        explosion_slot,'volcano')>=0
+ lava={**quiet,'depiction':'File:Volcano eruption.jpg','alt':'File:Volcano eruption.jpg A lava fountain at an effusive eruption.'}
+ assert app.photo_score(lava,volcano_slot,'volcano')>=0
+ assert app.photo_score(lava,explosion_slot,'volcano')<0
+ data_layer={**lava,'alt':'File:Volcano eruption.jpg 05-07-2011. Ash Plume Height image.'}
+ assert app.photo_score(data_layer,volcano_slot,'volcano')<0
+ assert app.photo_score({**data_layer,'alt':'File:Volcano eruption.jpg 04-19-2011'},volcano_slot,'volcano')<0
+ overlaid={**data_layer,'alt':'File:Volcano eruption.jpg This shows the height of the ash plume, superimposed with a natural-color view.'}
+ assert app.photo_score(overlaid,volcano_slot,'volcano')<0
  mars_crater={**quiet,'depiction':'File:Mars volcano and impact crater.jpg','alt':'A volcanic caldera on Mars.'}
  crater_slot={**volcano_slot,'volcanic_features':['crater']}
  assert app.photo_score(mars_crater,crater_slot,'volcano')<0
@@ -1028,6 +1045,11 @@ def check():
  assert sorted(ordering)==list(range(9))
  assert ordering[:2]==[3,4] and ordering.index(0)>ordering.index(6)
  assert max(ordering.index(i) for i in (0,1,3,4,6,7))<min(ordering.index(i) for i in (2,5,8))
+ # The remaining strict shot can have an earlier output index. An already
+ # completed shot can have a later index and must not reserve its old assignment.
+ eligible=[{0,1},{0,1,2,3,4},{2,3}]
+ assert app.reserved_photo_indexes([0],[0,4,2],eligible,eligible[1])=={0}
+ assert app.reserved_photo_indexes([],[0,4,2],eligible,eligible[1])==set()
  # A matching head noun does not turn food into a cellulose manufacturing image.
  food_photo={'provider':'pexels','alt':'Vietnamese food production, rice paper drying on woven mats','height':1000,'width':1500}
  assert app.photo_score(food_photo,{'text':'The paper dries on racks.','process_intent':True,'source_driven':True},'Paper')<0
