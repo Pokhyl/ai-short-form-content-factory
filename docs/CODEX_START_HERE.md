@@ -1,4 +1,8 @@
-# Current Studio release — 2026-11-30
+# Current Studio release — 2026-12-01
+
+Studio runs application commit `e2dd694`. The worker now reserves photos in their actual verification order and distinguishes visible explosive activity from generic volcanic scenery and ash data overlays. A fresh public UK60 «Вулкан» request matched the frame-reviewed staged MP4 byte for byte. The representative checks across this work cover PL15, EN15, EN30, RU45 and UK60. See [the matrix, release verification and unresolved cases](../acceptance/factory-universal/2026-11-30-live-matrix/README.md).
+
+# Earlier Studio release — 2026-11-30
 
 Studio runs application commit `8cb0ca1`. The worker uses durable native speech measurements when choosing alternate scripts, follows native article identities for named landmarks, and retains complete Polish date captions. Runtime, alignment and FFmpeg checks passed. The public Polish 15-second lighthouse job produced the same frame-reviewed MP4 as the staged job. English 15-second electrician and 30-second paper manufacturing cases passed staged checks. See [the release evidence and coverage limits](../acceptance/factory-universal/2026-11-30-alternate-scripts/README.md).
 

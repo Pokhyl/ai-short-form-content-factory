@@ -8,7 +8,7 @@ Job `dbec8625-b353-46d5-b52b-a91087f1914c` rendered «Марс» at 45.000 secon
 
 ## Photo allocation candidate
 
-The worker previously selected shots in order of constraint priority but reserved photos using the order in which the shots appear in the video. The candidate uses the remaining shots in the actual verification order when reserving photographs for a stricter scene. The runtime regression passed. The running Studio image still uses the previous allocation code.
+The worker previously selected shots in order of constraint priority but reserved photos using the order in which the shots appear in the video. The update uses the remaining shots in the actual verification order when reserving photographs for a stricter scene. The runtime regression passed.
 
 ## Ukrainian at 60 seconds
 
@@ -31,3 +31,11 @@ The EN30 paper manufacturing control `06a15ae7-7457-4349-96f5-d379365fa4d3` rend
 - EN30 `Glass manufacturing`, job `70d5d58f-db46-400c-8ba9-0ba64973ebde`. The updated reservation order did not recover enough photographs. The worker exhausted 20 alternatives before synthesis. Rejections included container inspection, float glass equipment, glass cooling and unrelated material behavior.
 - UK45 `n8n автоматизация для фирм`, job `f041c45f-a6a3-4ecb-b3c7-e71a2d5ef2fd`. The translated introductory narration was available. None of the 16 checked candidates provided an acceptable photograph of the named subject for that opening. The job stopped before synthesis.
 - UK45 `работа на производстве яхт`, job `351f252c-bf1e-4811-83bf-b4205183f9a0`. The English search returned articles about particular yacht brands, models and the general concept. Their translated excerpts did not support the requested account of work in production. The Cyrillic scope check also tokenizes the Russian request and its equivalent Ukrainian request differently. This is a separate limitation for translated briefs. The job stopped at research with zero synthesis attempts.
+
+## December 1 deployment
+
+Application commit `e2dd694` passed runtime, alignment and real FFmpeg checks. The deploy script checked for an empty queue, recreated the factory app container and verified nine application file hashes against the checkout. The first public health probe returned 502 during startup. The retry returned 200.
+
+New public job `1d263a40-64e9-4d4b-b491-12fa19858d98` rendered the Ukrainian 60-second response with 1,800 frames and 24 distinct assets. Its SHA-256 `7ed07311728c1f3b3ec37ac303ed4b62a7a95c3fea69f50d15a6df515e0fca8a` matches the inspected final staged MP4. The manifest and credits returned HTTP 200. The video byte range returned HTTP 206 and exactly 1024 bytes. The cached narration required zero new synthesis sends.
+
+The representative matrix covers four languages and four duration settings across the two releases. It does not cover every language-duration pairing. These checks do not establish accepted output for the blocked technology and manufacturing topics or the earlier 30-second bakery case.
