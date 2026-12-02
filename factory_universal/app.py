@@ -1693,6 +1693,20 @@ def photographic_metadata(p,painting_scene=False):
  if re.search(r'\bfig(?:ure)?[. ]+\s*\d+\b',p.get('depiction',''),re.I):return False
  return not re.search(r'\.svg\b|\b(?:logos?|wordmarks?|icons?|calendars?|scrapbooks?|advertisements?|advertising banners?|promotional graphics?|flyers?|fliers?|brochures?|signatures?|autographs?|handwriting|diagrams?|charts?|graphs?|graphique|caricatures?|cartoons?|source code|maps?|mapa|mapy|plan|карта|мапа|document|letterhead|billhead|invoice|certificate|patent|schematic|collage|montage|topographic map|drawing|illustration|woodcut|engraving|lithograph|painting|poster|computer.generated|CGI|artist[’\x27]?s? (?:impression|concept|rendering)|(?:3d|3-d|3 d) (?:render\w*|model\w*)|digital art\w*|ai.generated|wykres|schemat|rysunek|график|схема|діаграма|малюнок)\b',text,re.I)
 
+HOSTING_PHOTO_LABELS={
+ 'en':'Illustrative photo · server infrastructure',
+ 'pl':'Zdjęcie ilustracyjne · infrastruktura serwerowa',
+ 'ru':'Иллюстративное фото · серверная инфраструктура',
+ 'uk':'Ілюстративне фото · серверна інфраструктура',
+}
+
+def hosting_photo_context(candidate,slot):
+ if not slot.get('hosting_photo') or candidate.get('provider')!='commons':return False
+ title=candidate.get('depiction','')
+ first=sentences(candidate.get('alt','').removeprefix(title).strip())[0]
+ metadata=title+' '+first
+ return bool(re.search(r'\b(?:data cent(?:er|re)s?|server (?:racks?|rooms?|cabinets?))\b',metadata,re.I))
+
 def discover_photos(topic,lang,slots,visual_rejections=0):
  pool=dict(DISCOVERED_PHOTOS);errors=[]
  profile=slots[0].get('entity_profile',{}) if slots else {}
@@ -1784,6 +1798,9 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   # already contains the broad results used by earlier drafts.
   commons_limit-=max(0,2-visual_rejections)
   if visual_rejections:queries=list(dict.fromkeys(visual_queries(topic,lang,slots)+queries))
+ if any(slot.get('hosting_photo') for slot in slots):
+  queries=['data center server racks','server room server racks',*queries]
+  commons_limit+=2
  for query in queries:
   key=query.casefold().strip()
   if key not in SEARCH_QUERIES['commons'] and len(SEARCH_QUERIES['commons'])>=commons_limit:continue
@@ -1931,6 +1948,7 @@ def depicted_process_equipment(photo,slot):
 def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
+ if hosting_photo_context(p,slot):return 0
  operation_metadata=p.get('depiction','')+' '+p.get('alt','')[:950]
  if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
  if slot.get('occupation_scene'):
@@ -2082,6 +2100,10 @@ def release_pixel_verifier():
  trim=getattr(CDLL(None),'malloc_trim',None)
  if trim is not None:trim(0)
 def pixel_check(raw,topic,slot,candidate=None):
+ if candidate and hosting_photo_context(candidate,slot):
+  return get_pixel_verifier().check(raw,'a photograph of physical server racks in a data center',set(),'',[],topic,
+   extra_positives=['Photograph of rows of computer servers in a server room.'],
+   extra_negatives=['A computer illustration, map, or diagram.','An empty corridor, an office library or shelves with no servers.'])
  if slot.get('visual_target'):
   target=slot['visual_target'];intent=target.get('intent',{});display_name=target['name']
   if len(display_name)<3 and target.get('anchor','').isascii() and len(target.get('anchor',''))>=3:display_name=target['anchor']
@@ -2181,10 +2203,11 @@ def photo_audit_context(topic,slot):
  if not target and (slot.get('process_intent') or not slot.get('source_driven')):context['caption']=slot['text']
  if slot.get('occupation_scene'):context['occupation_caption']=slot['text']
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
+ if slot.get('hosting_photo'):context['hosting_photo']=True
  if slot.get('general_process_material'):context['process_material']=slot['general_process_material']
  return hashlib.sha256(json.dumps(context,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
-def allocate_photos(candidates,slots,topic,shot_count=None,scene_slots=None,edges=None):
+def allocate_photos(candidates,slots,topic,shot_count=None,scene_slots=None,edges=None,allow_partial=False):
  # Assign the entire storyboard before downloads, preserving scarce assets for scenes that need them.
  if edges is None:
   choices=scene_slots if scene_slots is not None else [slots[beat] for beat in shot_beats(shot_count if shot_count is not None else len(slots)*2,len(slots))]
@@ -2200,7 +2223,7 @@ def allocate_photos(candidates,slots,topic,shot_count=None,scene_slots=None,edge
    if candidate not in owner or assign(owner[candidate],seen):owner[candidate]=scene;return True
   return False
  for scene in sorted(range(len(edges)),key=lambda index:len(edges[index])):
-  if not assign(scene,set()):
+  if not assign(scene,set()) and not allow_partial:
    from storyboard import SceneUnavailable
    raise SceneUnavailable(scene_slots[scene] if scene_slots else slots[shot_beats(len(edges),len(slots))[scene]],'not enough scene-matched images for the storyboard; shot '+str(scene+1))
  allocated=[None]*len(edges)
@@ -2251,8 +2274,10 @@ def make_card(raw,caption,dest,credit=None):
   im=ImageOps.exif_transpose(src).convert('RGB')
   if min(im.size)<320:raise ValueError('photo resolution too small')
   bg=Image.new('RGB',(1080,1920),(7,13,23))
-  fg=ImageOps.contain(im,(1040,1400),method=Image.Resampling.LANCZOS)
-  bg.paste(fg,((1080-fg.width)//2,95+(1400-fg.height)//2))
+  top=185 if credit and credit.get('context_label') else 95
+  height=1495-top
+  fg=ImageOps.contain(im,(1040,height),method=Image.Resampling.LANCZOS)
+  bg.paste(fg,((1080-fg.width)//2,top+(height-fg.height)//2))
   layer=Image.new('RGBA',(1080,1920),(0,0,0,0));d=ImageDraw.Draw(layer)
   if credit and credit.get('provider')=='commons':
    attribution='Media: '+credit['creator']+' | '+credit['license']+' | '+credit['source_url']
@@ -2262,6 +2287,9 @@ def make_card(raw,caption,dest,credit=None):
    if len(credit_lines)>4:raise ValueError('photo credit is too long for complete readable attribution')
    d.rectangle((32,4,1048,92),fill=(7,13,23,235))
    for index,line in enumerate(credit_lines):d.text((42,8+index*20),line,font=font(16),fill='white')
+  if credit and credit.get('context_label'):
+   d.rounded_rectangle((32,104,1048,176),radius=18,fill=(7,13,23,245))
+   d.text((56,124),credit['context_label'],font=font(27,True),fill='white')
   d.rounded_rectangle((42,1510,1038,1880),radius=38,fill=(7,13,23,224),outline=(255,255,255,50),width=2)
   for size in range(40,23,-2):
    face=font(size,True);lines=wrap(caption,face);line_height=size+12
@@ -2776,7 +2804,7 @@ def reserved_photo_indexes(future_shots,assigned_indexes,eligible_by_shot,curren
  return {assigned_indexes[index] for index in future_shots
          if eligible_by_shot[index]<current_options}
 
-def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum):
+def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,fill_missing=None):
  beat_count=len(slots)
  beat_for_shot=shot_beats(visual_count,beat_count);shots_per_beat=[beat_for_shot.count(index) for index in range(beat_count)];first_shot=[beat_for_shot.index(index) for index in range(beat_count)]
  general_process=slots[0].get('process_intent') and len(set(topic_terms(topic,lang)))==1 and not re.search(r'\d',topic)
@@ -2832,18 +2860,18 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
   event_queries=set(query_plan([{**slot,'visual_targets':[target for target in slot.get('visual_targets',[]) if target.get('intent',{}).get('name')=='person event']} for slot in slots]))
   bind_human_images([candidate for candidate in candidates if candidate.get('query') in portrait_queries|event_queries],profile)
  if named_place_subject(sources[0].get('entity_profile',{})) or slots[0].get('process_intent'):candidates=bind_place_images(candidates,sources[0]['entity_profile'])
- if len(candidates)<visual_count:raise PhotoPoolTooSmall(len(candidates),minimum)
+ if not candidates or (fill_missing is None and len(candidates)<visual_count):raise PhotoPoolTooSmall(len(candidates),minimum)
  competitors=[] if slots[0].get('process_intent') else visual_competitors(media_topic,candidates)
  for slot in slots:slot['visual_competitors']=competitors
  get_pixel_verifier()
  shot_options,edges=rank_storyboard_photos(candidates,scene_slots,beat_for_shot,media_topic)
  from storyboard import SceneUnavailable
- try:allocated=allocate_photos(candidates,slots,media_topic,visual_count,scene_slots=scene_slots,edges=edges)
+ try:allocated=allocate_photos(candidates,slots,media_topic,visual_count,scene_slots=scene_slots,edges=edges,allow_partial=fill_missing is not None)
  except SceneUnavailable as error:
   if visual_count==minimum:raise
   raise ShotCapacityError('Not enough distinct source-matched candidates for the preferred layout') from error
  candidate_indexes={id(candidate):index for index,candidate in enumerate(candidates)}
- assigned_indexes=[candidate_indexes[id(candidate)] for candidate in allocated]
+ assigned_indexes=[candidate_indexes.get(id(candidate)) for candidate in allocated]
  eligible_by_shot=[set(edge) for edge in edges]
  selected=[];used_ids=set();hashes=[];rejected_contexts=set();used_origins=set()
  raw_cache=ROOT/'tmp'/jid/'scene-photo-cache';raw_cache.mkdir(parents=True,exist_ok=True)
@@ -2905,21 +2933,31 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum)
      if not pixel_audit['passed']:raise ValueError('pixel comparison rejected candidate: score='+str(pixel_audit['positive_score'])+' margin='+str(pixel_audit['margin']))
      source_fingerprint=fingerprint(raw)
      if any(duplicate(source_fingerprint,previous)['duplicate'] for previous in fingerprints):raise ValueError('Repeated source photograph after crop or resize')
-     make_card(raw,slot['text'],final,p)
+     is_context=hosting_photo_context(p,slot)
+     if is_context:
+      pixel_audit['scope']='Illustrative server infrastructure; no relationship to the named provider is claimed'
+     credit={**p,'context_label':HOSTING_PHOTO_LABELS[lang]} if is_context else p
+     make_card(raw,slot['text'],final,credit)
     except ImageServiceError:
      shutil.rmtree(folder,ignore_errors=True);raise
     except Exception as e:
      rejected_contexts.add(context);rejection_reasons.append(scrub_error(e));shutil.rmtree(folder,ignore_errors=True);continue
-    row=dict(p);row.update({'visual_target':slot.get('visual_target'),'visual_role':slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
+    row=dict(credit);row.update({'visual_target':None if is_context else slot.get('visual_target'),'visual_role':'hosting context' if is_context else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
     found={'provider':p,'shot':shot,'path':final,'hash':row['asset_sha256'],'phash':ph,'fingerprint':source_fingerprint,'row':row};break
    if found is not None:break
   if found is None:
+   if fill_missing is not None:continue
    from storyboard import SceneUnavailable
    error=SceneUnavailable(slot,'no verified scene-matched image for shot '+str(i+1)+' after '+str(attempts)+' candidates; '+ '; '.join(rejection_reasons[-3:]))
    error.beat_index=beat_for_shot[i];error.verified_in_beat=sum(beat_for_shot[j]==error.beat_index for j in selected_positions)
    raise error
   used_origins.update(photo_origins(found['provider']));hashes.append(found['phash']);fingerprints.append(found['fingerprint']);used_ids.add((found['provider']['provider'],found['provider']['id']));selected.append(found);selected_positions[i]=found
   update(jid,progress=max(20+int(len(selected)*25/visual_count),(get_job(jid) or {}).get('progress',0)),message='Prepared '+str(len(selected))+' of '+str(visual_count)+' unique photos')
+ if fill_missing is not None:
+  if not selected_positions:raise ValueError('No suitable licensed photographs were verified for this storyboard')
+  for index,beat in enumerate(beat_for_shot):
+   if index not in selected_positions:
+    selected_positions[index]=fill_missing(beat,slots[beat])
  selected=[selected_positions[index] for index in range(visual_count)]
  visual_rows=[item['row'] for item in selected]
  return {'selected':selected,'visual_rows':visual_rows,'media_topic':media_topic,'beat_count':beat_count,'beat_for_shot':beat_for_shot,'shots_per_beat':shots_per_beat,'first_shot':first_shot,'script':' '.join(slot['text'] for slot in slots)}
@@ -2938,27 +2976,24 @@ def beat_source(slot,source):
  return {**evidence,'source_language':source['source_language'],
          'source_revision_url':source['revision_url'],'translation_model':source['translation_model']}
 
-def prepare_schematics(jid,sources,lang,duration,slots,provenance):
- from schematics import diagram_views,draw_diagram,LABELS
+def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
+ from schematics import diagram_views,draw_diagram,relation,LABELS
  from storyboard import SceneUnavailable
- offered=set()
+ used=set()
  views=[]
  for slot,proof in zip(slots,provenance,strict=True):
   source=sources[slot['source_index']]
   citation=source.get('revision_url')
-  available=[view for view in diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang) if view not in offered] if source.get('revision_id') and citation else []
-  if len(available)<2:raise SceneUnavailable(slot,'The source passage does not support two different workflow diagram views')
-  offered.update(available)
-  views.append(available)
+  supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang) if source.get('revision_id') and citation else []
+  views.append(supported)
+  slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
  count=max(duration//5,2*len(slots))
- if sum(map(len,views))<count:raise SceneUnavailable(slots[-1],'Too few distinct source-linked diagram views')
- layout=storyboard_beats(count,[{**slot,'visual_shot_cap':len(items)} for slot,items in zip(slots,views,strict=True)])
- per_beat=[layout.count(index) for index in range(len(slots))]
- first=[layout.index(index) for index in range(len(slots))]
- diagram_rows=[];selected=[]
- for index,beat in enumerate(layout):
-  slot=slots[beat];source=sources[slot['source_index']]
-  style,labels=views[beat][index-first[beat]]
+ def fill_missing(beat,slot):
+  view=next((view for view in views[beat] if view not in used),None)
+  if view is None:raise SceneUnavailable(slot,'No verified photograph or distinct cited diagram for this scene')
+  used.add(view)
+  source=sources[slot['source_index']]
+  style,labels=view
   shot=str(uuid.uuid4());folder=VISUAL/jid/shot;folder.mkdir(parents=True,exist_ok=False)
   raw=folder/'diagram.png';final=folder/'selected.jpg'
   citation=source['revision_url'];draw_diagram(raw,style,labels,citation,lang,font,wrap)
@@ -2971,11 +3006,8 @@ def prepare_schematics(jid,sources,lang,duration,slots,provenance):
        'schematic_verification':{'passed':True,'revision_url':citation,'labels':list(labels),'layout':style}}
   make_card(raw,slot['text'],final)
   sha=hashlib.sha256(final.read_bytes()).hexdigest();row['asset_sha256']=sha
-  diagram_rows.append(row);selected.append({'shot':shot,'path':final,'hash':sha,'row':row})
- update(jid,stage='visuals',message='Prepared original diagrams with cited source passages')
- return {'selected':selected,'visual_rows':diagram_rows,'media_topic':sources[0]['title'],
-         'beat_count':len(slots),'beat_for_shot':layout,'shots_per_beat':per_beat,'first_shot':first,
-         'script':' '.join(slot['text'] for slot in slots)}
+  return {'shot':shot,'path':final,'hash':sha,'row':row}
+ return _prepare_visuals(jid,sources,topic,lang,duration,slots,count,count,fill_missing=fill_missing)
 
 def run_job(jid):
  j=get_job(jid);topic=j['topic'];lang=j['language'];duration=j['duration_s']
@@ -3014,7 +3046,7 @@ def run_job(jid):
    provenance=[beat_source(slot,sources[slot['source_index']]) for slot in planned_slots]
    shutil.rmtree(VISUAL/jid,ignore_errors=True)
    if sources[0].get('schematic_plan'):
-    prepared=prepare_schematics(jid,sources,lang,duration,planned_slots,provenance)
+    prepared=prepare_mixed_visuals(jid,sources,topic,lang,duration,planned_slots,provenance)
    else:
     try:prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)
     except (ShotCapacityError,SceneUnavailable):

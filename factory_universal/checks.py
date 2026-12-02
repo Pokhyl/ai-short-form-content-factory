@@ -18,6 +18,12 @@ def check():
  pronunciation=cited_pronunciation(source,'uk')
  assert pronunciation==('X8X','ікс вісім ікс')
  assert apply_pronunciation('X8X підключає сервіси.',pronunciation)=='ікс вісім ікс підключає сервіси.'
+ assert app.allocate_photos(['a','b'],[],'Example',edges=[[0,1],[0],[]],allow_partial=True)==['b','a',None]
+ hosting={'provider':'commons','depiction':'File:Server racks in a data center.jpg','alt':'A photograph of server racks.'}
+ assert app.hosting_photo_context(hosting,{'hosting_photo':True})
+ assert not app.hosting_photo_context(hosting,{'hosting_photo':False})
+ assert not app.hosting_photo_context({'provider':'commons','alt':'Office workers at a desk.'},{'hosting_photo':True})
+ assert app.photo_score({**hosting,'depiction':'File:Data center diagram.svg'},{'hosting_photo':True},'Example')<0
  from occupational_sources import Catalog,subject
  index=Catalog()
  index.feed('<a href="/ooh/production/woodworkers.htm">Woodworkers</a>'
@@ -217,6 +223,14 @@ def check():
   index_search.assert_called_once()
   assert 1<=len(index_search.call_args.args[0])<=2
  from tempfile import TemporaryDirectory
+ with TemporaryDirectory() as cards:
+  card_dir=app.Path(cards)
+  raw=card_dir/'source.png'
+  app.Image.new('RGB',(800,1400),'white').save(raw)
+  for index,credit in enumerate([None,{'context_label':app.HOSTING_PHOTO_LABELS['en'] }]):
+   output=card_dir/(str(index)+'.jpg')
+   app.make_card(raw,'Example caption.',output,credit)
+   with app.Image.open(output) as image:assert image.size==(1080,1920)
  import io,hashlib,uuid
  with TemporaryDirectory() as temp:
   directory=Path(temp);job_id=str(uuid.uuid4());calls=[];plans=[]
