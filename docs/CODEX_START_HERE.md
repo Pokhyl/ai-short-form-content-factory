@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-01
+# Current Studio release — 2026-12-02
+
+Studio runs application commit `8990a4f`. Workflow-software storyboards keep verified photographs and fill remaining shots with distinct source-linked diagrams. A supported hosting scene can include a licensed infrastructure photograph with a visible illustration label in the selected language. The worker requires at least one verified photograph in this fallback. See [the mixed-scene release evidence](../acceptance/factory-universal/2026-12-02-mixed-scenes/README.md).
+
+# Earlier Studio release — 2026-12-01
 
 Studio runs application commit `c4289dd`. The worker can use distinctly labelled, source-linked diagrams for supported workflow software when licensed photographs cannot fill the storyboard. A fresh public UK45 n8n request rendered 1,350 frames and nine diagrams. Runtime, alignment, FFmpeg and actual frame checks passed. See [the workflow diagram evidence](../acceptance/factory-universal/2026-12-01-schematics/README.md) and [the manufacturing source coverage limits](../acceptance/factory-universal/2026-12-01-process-alternatives/README.md).
 
