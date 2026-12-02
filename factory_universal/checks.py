@@ -181,6 +181,18 @@ def check():
  observation=lambda title:app.photo_origins({'provider':'commons','creator':'ESO','depiction':title})
  assert observation('File:Hubble view (eso1810b).jpg')&observation('File:MUSE view (eso1810c).jpg')
  assert not observation('File:Hubble view (eso1810b).jpg')&observation('File:An independent exposure (eso1811a).jpg')
+ compact={'entity_profile':{'kind':'concept','name':'neutron star'},'text':'A neutron star can form in a supernova.'}
+ remnant={'provider':'commons','creator':'NASA/CXC','depiction':'File:Supernova remnant.jpg',
+          'alt':'Chandra X-ray image showing a pulsar within the supernova remnant.'}
+ assert app.photo_score(remnant,compact,'Neutron star')>=0
+ assert app.photo_score({**remnant,'alt':'NASA image of the optical bench used to observe neutron stars.'},compact,'Neutron star')<0
+ assert app.photo_score({**remnant,'alt':'Chandra artist illustration of a pulsar.'},compact,'Neutron star')<0
+ assert app.photo_score(remnant,{**compact,'text':'PSR J1614−2230 is a pulsar.'},'Neutron star')<0
+ formed='After a supernova explosion of a supergiant star, neutron stars are born from the remnants.'
+ merger='The merger of binary neutron stars produces gravitational waves.'
+ assert app.script_covers_identifier_scope([compact],'How do neutron stars form?','en',[{'text':formed}])
+ assert not app.script_covers_identifier_scope([compact],'How do neutron stars form?','en',[{'text':formed},{'text':merger}])
+ assert app.astronomical_identifiers('Supernova 1987A and SN 1987a')=={'SN 1987A'}
  assert not app.photographic_metadata({'alt':'Specimen preparation. (A) Photograph of the insect. (B) Close-up of the wing. (C) View under magnification.'})
  assert not app.photographic_metadata({'depiction':'File:Volcano from an orbiter.jpg',
                                         'creator':'The contributor modified the image with labels.'})
@@ -340,6 +352,20 @@ def check():
  assert retrieved[0]['title']=='Papermaking'
  # Ranker must retain the process anchor selected by discovery.
  assert app.relevant_sources(retrieved,'How paper is made','en')[0]['title']=='Papermaking'
+ def foreign_question_fixture(url,**kwargs):
+  parts=app.urllib.parse.urlsplit(url)
+  query=app.urllib.parse.parse_qs(parts.query)
+  if query.get('list')==['search']:
+   hits=[{'title':'Эволюция звёзд'},{'title':'Нейтронная звезда'}] if parts.netloc=='ru.wikipedia.org' and query['srsearch']==['нейтронные звезды'] else []
+   return {'query':{'search':hits}}
+  if parts.netloc=='ru.wikipedia.org':
+   assert query['page']==['Нейтронная звезда']
+   return {'parse':{'langlinks':[{'lang':'en','*':'Neutron star'}]}}
+  assert parts.netloc=='en.wikipedia.org' and query['page']==['Neutron star']
+  paragraph='A neutron star can form from the collapsed core of a massive star. '
+  return {'parse':{'title':'Neutron star','text':{'*':'<p>'+paragraph*5+'</p>'}}}
+ with patch.object(app,'http_json',foreign_question_fixture):
+  assert app.wikipedia('Как образовуются нейтронные звезды?','en')[0]['title']=='Neutron star'
  # A verified joined-title redirect outranks a qualified homonym.
  def split_title_fixture(url,**kwargs):
   query=app.urllib.parse.parse_qs(app.urllib.parse.urlsplit(url).query)

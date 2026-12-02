@@ -452,14 +452,25 @@ def wikipedia(topic,lang):
   if native_title:hits=[native_title]
   if not hits:
    hints=['uk','ru','en','pl'] if re.search('[іїєґІЇЄҐ]',topic) else ['ru','uk','en','pl'] if re.search('[А-Яа-яЁё]',topic) else ['pl','en','ru','uk'] if re.search('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]',topic) else ['en','pl','ru','uk']
+   def foreign_hits(query_lang,brief):
+    q=urllib.parse.urlencode({'action':'query','list':'search','srsearch':brief,'srlimit':'6','srnamespace':'0','format':'json','formatversion':'2'})
+    return (http_json('https://'+query_lang+'.wikipedia.org/w/api.php?'+q,timeout=22).get('query') or {}).get('search') or []
+   subject_match=re.fullmatch(r'(?:как|як)\s+[^\W\d_]+\s+(.+?)\s*[?]?',topic.strip(),re.I)
    for query_lang in hints:
     if query_lang==lang:continue
-    q=urllib.parse.urlencode({'action':'query','list':'search','srsearch':topic,'srlimit':'6','srnamespace':'0','format':'json','formatversion':'2'})
-    foreign=(http_json('https://'+query_lang+'.wikipedia.org/w/api.php?'+q,timeout=22).get('query') or {}).get('search') or []
+    foreign=foreign_hits(query_lang,topic)
+    if not foreign and subject_match and query_lang in {'ru','uk'}:
+     # Retry a short how-question by its subject when the full query returns
+     # nothing. Require the complete subject in the native article title.
+     subject=subject_match[1].strip()
+     def roots(text):return grounding_terms(text.casefold().replace('ё','е'),query_lang)
+     required=roots(subject)
+     if len(required)>=2:
+      foreign=[hit for hit in foreign_hits(query_lang,subject) if roots(hit['title'])==required]
     if not foreign:continue
-    query_terms=grounding_terms(topic,query_lang)
+    query_terms=grounding_terms(topic.casefold().replace('ё','е'),query_lang)
     def foreign_rank(hit):
-     title_terms=grounding_terms(hit['title'],query_lang)
+     title_terms=grounding_terms(hit['title'].casefold().replace('ё','е'),query_lang)
      return (bool(query_terms&title_terms) and (len(title_terms)>1 or len(query_terms)==1),len(query_terms&title_terms)/max(1,len(title_terms)),-len(title_terms))
     foreign.sort(key=foreign_rank,reverse=True)
     if not foreign_rank(foreign[0])[1]:continue
@@ -737,10 +748,24 @@ def shorter_occupation_intro(text):
  clause=text[:places.start()]
  return clause+'.' if not re.search(r'\b(?:only|must|never|not|no|except|unless)\b',clause,re.I) else text
 
+def formation_request(sources,topic):
+ return bool(sources and compact_object(sources[0].get('entity_profile',{})) and
+   re.search(r'\b(?:how .*\b(?:form\w*|born)|jak .*\b(?:powst\w*|rodz\w*)|(?:как|як)\s+(?:образ\w*|форм\w*|возник\w*|виник\w*|утвор\w*|народжу\w*))\b',topic,re.I))
+
+def formation_explanation(text):
+ causal=r'\b(?:collaps\w*|supernov\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|zapad\w*|supernow\w*)\b'
+ result=r'\b(?:born|leaving behind|formed|виника\w*|возника\w*|залишаючи|оставляя|форму\w*|powst\w*)\b'
+ unrelated=r'\b(?:prevents?|pressure support|theor\w*|thought|припущен\w*|запобіг\w*|предотвращ\w*)\b'
+ return bool(re.search(causal,text,re.I) and re.search(result,text,re.I) and not re.search(unrelated,text,re.I))
+
+def formation_off_topic(text):
+ return bool(re.search(r'\b(?:mergers?|kilonov\w*|gravitational waves|кілонов\w*|злиття|слияние|zderzeni\w*|annihilat\w*|анігілю\w*|аннигил\w*)\b',text,re.I))
+
 def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narrations=(),max_beats=100):
   from schematics import apply_pronunciation,cited_pronunciation,concise_workflow_variants,diagram_views,explicit_hosting_subject,relation,workflow_profile
   target_ms=(duration_s if duration_s is not None else count*5)*1000
-  object_terms=grounding_terms(topic,lang)
+  formation=formation_request(sources,topic)
+  object_terms=grounding_terms(sources[0]['title'] if formation else topic,lang)
   scope=identifier_scope(sources,topic,lang)
   translated_focus=(scope-{'company'}) if sources and sources[0].get('translation_model') else set()
   process_intent=manufacturing_intent(topic)
@@ -796,7 +821,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    profile=src.get('entity_profile',{})
    workflow=bool(src.get('revision_id') and workflow_profile(profile))
    for paragraph_index,paragraph in enumerate(paragraphs):
-    if definition and paragraph_index>31:continue
+    if definition and paragraph_index>31 and not formation:continue
     if human and (si>0 or paragraph_index>31):continue
     if human and not re.search(r'critic|scandal|controvers|corrupt|критик|скандал|корупц|коррупц|kryty|afer',topic,re.I) and re.search(r'critic|scandal|controvers|corrupt|критик|скандал|корупц|коррупц|kryty|afer',paragraph,re.I):continue
     if definition and process_intent and not re.search(r'histor|ancient|истори|істор|dziej|handmade|manual|traditional|ручн|ręczn|традиц',topic,re.I) and re.search(r'ancient|centur|etymolog|invention|invented|traditional|originally|истори|древн|стародав|wynalezion|starożytn',paragraph,re.I):continue
@@ -840,7 +865,13 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      if not first or not (first.group().isupper() or first.group().isdigit() or named_lead):continue
      context_text=sentences(sentence)[0] if connected_block else sentence
      if context_dependent_sentence(context_text):continue
-     if not sentence.endswith(('.', '!', '?')) or not (5 if process_intent else 8)<=len(words)<=(90 if definition and process_intent else 60 if definition else 24 if process_intent else 36):continue
+     if not sentence.endswith(('.', '!', '?')) or not (5 if process_intent or formation else 8)<=len(words)<=(90 if definition and process_intent else 60 if definition else 24 if process_intent else 36):continue
+     if formation and not re.search(r'\b(?:collaps\w*|supernov\w*|newly formed|dens\w*|radius|rotat\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|народж\w*|густин\w*|плотност\w*|радіус\w*|радиус\w*|supernow\w*|zapad\w*|gęstoś\w*)\b',sentence,re.I):continue
+     if formation and (formation_off_topic(sentence) or re.search(r'\b(?:вони|they)\b|[ρ=]',sentence,re.I)):continue
+     if formation and '☉' in sentence:
+      if not re.search(r'\d+\s*[-–]\s*\d+\s*M\s*_?☉',sentence):continue
+      unit={'en':'solar masses','pl':'mas Słońca','ru':'масс Солнца','uk':'мас Сонця'}[lang]
+      sentence=re.sub(r'(?<=\d)\s*M\s*_?☉',' '+unit,sentence);words=sentence.split()
      if re.search(r'\^|(?<=\w)_(?=\w)|[⋅×➤]',sentence):continue
      if re.search(r'[:;]\s*[\"”\u0027]?[.!?]$',sentence):continue
      if sentence.count('(')!=sentence.count(')') or re.search(r'\bIPA\s*:|U\+[0-9A-F]{4}|Unicode',sentence):continue
@@ -876,6 +907,11 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    if candidate and (definition_index!=0 or candidate[2]!=definition):
     rows=[row for row in rows if not (row[1]==definition_index and row[2]==definition)]
     definition_index=0;definition=candidate[2]
+  if formation:
+   explanations=[row for row in rows if formation_explanation(row[2]) and natural_duration_ms(row[2],lang)<=target_ms*.62]
+   explanation=min(explanations,key=lambda row:source_positions[(row[1],row[2])],default=None)
+   if explanation:
+    definition_index=explanation[1];definition=explanation[2]
   all_rows=list(rows)
   opening=min((row for row in rows if row[1]==0 and source_positions[(row[1],row[2])]<len('\n'.join(sources[0]['text'].splitlines()[:2])) and measured_sentence_ms(row[2],lang)<=target_ms*.6),key=lambda row:source_positions[(row[1],row[2])],default=None) if not process_intent else None
   if definition:opening=next(row for row in rows if row[1]==definition_index and row[2]==definition)
@@ -909,7 +945,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening else None,natural=bool(definition),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations else None,distinct_diagrams=distinct_diagrams)
   return ordered(chosen)
 def source_cache_key(topic,lang):
- version='v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
+ version='v16' if re.match(r'^\s*(?:как|як)\s',topic,re.I) else 'v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
  return 'wikipedia-'+version+'|'+lang+'|'+topic
 
 MANUFACTURING_BRIEF=re.compile(r'^(?:(?:работа\s+на|робота\s+на|работа\s+в|робота\s+у)\s+)?(?:производств\w*|виробництв\w*|изготовлен\w*|виготовлен\w*)\s+(.+)$',re.I)
@@ -1156,6 +1192,8 @@ def identifier_scope(sources,topic,lang):
  return identifier_scope_terms(scope,lang)-identifier_scope_terms(identifier,lang)
 
 def script_covers_identifier_scope(sources,topic,lang,slots):
+ if formation_request(sources,topic):
+  return any(formation_explanation(slot['text']) for slot in slots) and not any(formation_off_topic(slot['text']) for slot in slots)
  return identifier_scope(sources,topic,lang)<=identifier_scope_terms(' '.join(slot['text'] for slot in slots),lang)
 
 def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=()):
@@ -1185,7 +1223,7 @@ def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=(
    elif script_covers_identifier_scope(sources,topic,lang,slots) and (
        not excluded_narrations or narration_digest(lang,slots) not in excluded_narrations):return slots
  if plans:return min(plans,key=lambda row:row[:3])[3]
- if sources and not process_intent and not identifier and not sources[0].get('strict_translated_scope'):
+ if sources and not process_intent and not identifier and not sources[0].get('strict_translated_scope') and not formation_request(sources,topic):
   canonical=sources[0]['title']
   if canonical.casefold()!=topic.casefold():
    slots=plan_script(sources,canonical,lang,duration,max_beats=max_beats,excluded_narrations=excluded_narrations)
@@ -1495,8 +1533,8 @@ def named_astronomical_subject(profile):
 def astronomical_identifiers(text):
  # Catalog designations are language-independent and can identify the
  # particular object discussed in an otherwise broad astronomy overview.
- pattern=r'(?<!\w)(SN)[ -]?(\d{4}[a-z]{1,3})(?!\w)|(?<!\w)(NGC|IC|Messier)[ -]?(\d{1,5})(?!\w)'
- return {' '.join(part.upper() for part in match.groups() if part) for match in re.finditer(pattern,text,re.I)}
+ pattern=r'(?<!\w)(SN|supernova)[ -]?(\d{4}[a-z]{1,3})(?!\w)|(?<!\w)(NGC|IC|Messier)[ -]?(\d{1,5})(?!\w)'
+ return {('SN '+match[2].upper()) if match[1] else match[3].upper()+' '+match[4] for match in re.finditer(pattern,text,re.I)}
 
 def scene_astronomical_identifiers(slot):
  profile=slot.get('entity_profile',{})
@@ -1504,6 +1542,25 @@ def scene_astronomical_identifiers(slot):
  if named_astronomical_subject(profile) or re.search(r'\b(?:astronomical|stellar|galax(?:y|ies)|star|nebula|supernova|constellation)\b',description,re.I):
   return astronomical_identifiers(slot.get('text',''))
  return set()
+
+def compact_object(profile):
+ return profile.get('kind')=='concept' and bool(re.fullmatch(r'neutron star|pulsar|magnetar',profile.get('name',''),re.I))
+
+def compact_object_observation(candidate,slot):
+ # The detector image can show a point source and its surroundings. Identify
+ # the object from the observatory description, not from its shape in pixels.
+ profile=slot.get('entity_profile',{})
+ if not compact_object(profile):return False
+ if slot.get('visual_target') or re.search(r'\b(?:PSR\s+[BJ]?\d+|stellar interior|inside the star|всередині зор\w*|внутри звезд\w*|wnętrz\w* gwiazd\w*)\b',slot['text'],re.I):return False
+ if not institutional_astronomical_photo(candidate):return False
+ title=candidate.get('depiction','')
+ description=candidate.get('alt','').removeprefix(title).strip()
+ context=' '.join(sentences(description)[:3])
+ object_name=r'neutron stars?|pulsars?|magnetars?' if profile['name'].casefold()=='neutron star' else re.escape(profile['name'])+r's?'
+ return bool(re.search(r'\b(?:x[ -]ray|optical|infrared|radio|Chandra|Hubble|Webb)\b',context,re.I)
+   and re.search(r'\b(?:image|observation|view|photograph)\b',context,re.I)
+   and re.search(r'\b(?:'+object_name+r')\b',title+' '+context,re.I)
+   and not re.search(r'\b(?:artist|visualization|simulat\w*|rendering|spectrum|optical bench|payload|data plot|these images)\b',context,re.I))
 
 def century_labels(text):
  from alignment_core import _roman_numeral_to_int
@@ -1699,6 +1756,12 @@ HOSTING_PHOTO_LABELS={
  'ru':'Иллюстративное фото · серверная инфраструктура',
  'uk':'Ілюстративне фото · серверна інфраструктура',
 }
+OBSERVATION_LABELS={
+ 'en':'Telescope observation',
+ 'pl':'Obserwacja teleskopowa',
+ 'ru':'Наблюдение с телескопа',
+ 'uk':'Спостереження телескопа',
+}
 
 def hosting_photo_context(candidate,slot):
  if not slot.get('hosting_photo') or candidate.get('provider')!='commons':return False
@@ -1749,6 +1812,9 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   queries=['incategory:"'+profile['commons_category']+'"',topic+' photograph',profile['native_name']]
  if profile.get('kind')=='concept' and slots and not slots[0].get('process_intent'):
   queries=([('incategory:"'+profile['commons_category']+'"')] if profile.get('commons_category') else [])+[topic+' photograph',topic]
+  if compact_object(profile):
+   queries=[profile['name']+' supernova remnant Chandra',profile['name']+' X-ray image Chandra',
+            profile['name']+' X-ray observatory image',*queries]
  if slots and slots[0].get('occupation_scene'):
   operations=list(dict.fromkeys(action for slot in slots for action in occupational_actions(slot['text'])))
   queries=[topic+' '+OCCUPATIONAL_ACTIONS[action][1] for action in operations]+[topic+' at work',*queries]
@@ -2011,6 +2077,7 @@ def photo_score(p,slot,topic):
   if named_astronomical_subject({'kind':target.get('kind'),'visual_description':target.get('description','')}) and not institutional_astronomical_photo(p):return -1
   from storyboard import target_score
   return target_score(p,slot,sys.modules[__name__])
+ if compact_object(profile):return 18 if compact_object_observation(p,slot) else -1
  if named_place_subject(profile):
   if not place_identity(p,profile):return -1
   detail=slot.get('place_detail_query')
@@ -2127,6 +2194,10 @@ def pixel_check(raw,topic,slot,candidate=None):
   audit['identity_verification']=identity;return audit
  if slot.get('source_driven'):
   profile=slot.get('entity_profile',{})
+  if candidate and compact_object_observation(candidate,slot):
+   return get_pixel_verifier().check(raw,'an astronomical telescope observation of a compact stellar object and its surroundings',set(),'',[],topic,
+     extra_positives=['An X-ray telescope image of a glowing supernova remnant or pulsar nebula.','A telescope photograph of a point source amid bright interstellar gas.'],
+     extra_negatives=['A telescope instrument photographed on Earth.','A labeled graph, chart, diagram, CGI star or illustration.'])
   if named_landmark(profile):
    name=profile['name']
    return get_pixel_verifier().check(raw,name+' — '+profile['visual_description'],set(),'',[],topic,
@@ -2934,15 +3005,18 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
      source_fingerprint=fingerprint(raw)
      if any(duplicate(source_fingerprint,previous)['duplicate'] for previous in fingerprints):raise ValueError('Repeated source photograph after crop or resize')
      is_context=hosting_photo_context(p,slot)
+     is_observation=not is_context and compact_object_observation(p,slot)
      if is_context:
       pixel_audit['scope']='Illustrative server infrastructure; no relationship to the named provider is claimed'
-     credit={**p,'context_label':HOSTING_PHOTO_LABELS[lang]} if is_context else p
+     if is_observation:
+      pixel_audit['scope']='Telescope observation; the compact object is identified in the archive description'
+     credit={**p,'context_label':HOSTING_PHOTO_LABELS[lang]} if is_context else {**p,'context_label':OBSERVATION_LABELS[lang]} if is_observation else p
      make_card(raw,slot['text'],final,credit)
     except ImageServiceError:
      shutil.rmtree(folder,ignore_errors=True);raise
     except Exception as e:
      rejected_contexts.add(context);rejection_reasons.append(scrub_error(e));shutil.rmtree(folder,ignore_errors=True);continue
-    row=dict(credit);row.update({'visual_target':None if is_context else slot.get('visual_target'),'visual_role':'hosting context' if is_context else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
+    row=dict(credit);row.update({'visual_target':None if is_context else slot.get('visual_target'),'visual_role':'hosting context' if is_context else 'telescope observation' if is_observation else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
     found={'provider':p,'shot':shot,'path':final,'hash':row['asset_sha256'],'phash':ph,'fingerprint':source_fingerprint,'row':row};break
    if found is not None:break
   if found is None:
