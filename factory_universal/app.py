@@ -3099,6 +3099,11 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
   slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
   slot['desk_work_photo']=bool(supported and relation(slot['text'])=='delegation')
  count=max(duration//5,2*len(slots))
+ # A long caption can attract more shots than its source supports. Reserve
+ # the verified diagram capacity when it can cover a complete layout.
+ if all(len(items)>=2 for items in views) and sum(map(len,views))>=count:
+  for slot,items in zip(slots,views,strict=True):
+   slot['visual_shot_cap']=len(items)
  def fill_missing(beat,slot):
   view=next((view for view in views[beat] if view not in used),None)
   if view is None:raise SceneUnavailable(slot,'No verified photograph or distinct cited diagram for this scene')
