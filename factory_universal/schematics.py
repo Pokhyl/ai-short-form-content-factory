@@ -237,8 +237,13 @@ def draw_diagram(path, layout, labels, citation, lang, font, wrap):
         draw.rounded_rectangle((x - width, y - 92, x + width, y + 92), radius=31,
                                fill="#143248" if index == 0 else "#152337",
                                outline="#65bedb", width=2)
-        face = font(47, True)
-        lines = wrap(label, face, 2 * width - 58)
+        available = 2 * width - 58
+        size = 47
+        face = font(size, True)
+        while size > 28 and any(face.getlength(word) > available for word in label.split()):
+            size -= 1
+            face = font(size, True)
+        lines = wrap(label, face, available)
         if len(lines) > 3:
             raise ValueError("Diagram label cannot fit")
         for offset, line in enumerate(lines):
