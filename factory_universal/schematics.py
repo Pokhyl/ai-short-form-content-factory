@@ -168,7 +168,7 @@ def diagram_views(profile, caption, original, lang):
     if meaning == "delegation":
         _, tasks, agents = BUSINESS_LABELS[lang]
         views = [("pair", (agents, tasks))]
-        employee = r"\b(?:employees?|працівник\w*|сотрудник\w*|pracowni\w*)\b"
+        employee = r"\b(?:employees?|workers?|працівник\w*|сотрудник\w*|pracowni\w*)\b"
         complex_work = r"\b(?:complex|складн\w*|сложн\w*|złożon\w*)\b"
         if all(re.search(employee, text, re.I) and re.search(complex_work, text, re.I) for text in (original, caption)):
             people, work = WORK_LABELS[lang]
