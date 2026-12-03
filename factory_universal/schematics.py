@@ -40,10 +40,10 @@ def relation(text):
         return "extension"
     if contains(REPETITIVE) and contains(TASKS) and contains(SOFTWARE_AGENTS):
         return "delegation"
+    if contains(CODE) and contains(r"\b(?:speciali[sz](?:ed|t) (?:BPA )?tools?|спеціалізован\w* інструмент\w*|специализирован\w* инструмент\w*|specjalistyczn\w* narzędz\w*)\b") and contains(r"\bBPA\b"):
+        return "business tools"
     if contains(BUSINESS_PROCESS) and contains(AUTOMATION):
         return "business process"
-    if contains(CODE) and contains(r"\b(?:specialized tools?|спеціалізован\w* інструмент\w*|специализирован\w* инструмент\w*|specjalistyczn\w* narzędz\w*)\b") and contains(r"\bBPA\b"):
-        return "business tools"
     if contains(WORKFLOW) and contains(AUTOMATION):
         return "automation"
     return ""
@@ -116,6 +116,16 @@ def concise_workflow_variants(text, original, profile):
         simpler = re.sub(alias, "", text, count=1, flags=re.I)
         if simpler != text:
             variants.append(simpler)
+    if meaning == "business tools":
+        # The sentence names BPA tools explicitly. Resolve its introductory
+        # reference using that name so the excerpt can stand on its own.
+        methods = {
+            "The methods to achieve this vary,": "Methods for business process automation vary,",
+            "Методи для досягнення цього варіюються,": "Методи автоматизації бізнес-процесів різняться,",
+        }
+        for prefix, replacement in methods.items():
+            if text.startswith(prefix):
+                variants.append(replacement + text[len(prefix):])
     if meaning == "hosting":
         aside = r",\s+(?:and has been described|і був описаний|и был описан|i został opisany)\b"
         lead = re.split(aside, text, maxsplit=1, flags=re.I)[0]

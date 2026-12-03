@@ -805,6 +805,12 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    original_definition=source_spans.get((definition_index,definition),definition)
    definition_source=sources[definition_index]
    definition_proof=definition_source.get('translated_spans',{}).get(str(source_positions.get((definition_index,definition),0)),{})
+   if distinct_diagrams and relation(definition)=='business process':
+    alternatives=concise_workflow_variants(definition,definition_proof.get('source_span',original_definition),sources[0]['entity_profile'])
+    if alternatives:
+     position=source_positions.get((definition_index,definition),0)
+     definition=alternatives[0]
+     source_positions[(definition_index,definition)]=position;source_spans[(definition_index,definition)]=original_definition
    if (process_intent and not all(process_scene_supported(unit) and not negated_process_statement(unit) for unit in sentences(definition))
        or (distinct_diagrams and not diagram_views(sources[0]['entity_profile'],definition,definition_proof.get('source_span',original_definition),lang))
        or incidental_material_behavior(definition,topic) or (duties_only and occupational_requirements(definition))
@@ -2641,7 +2647,7 @@ def schematic_narration_target(topic,lang,duration):
    evidence=json.loads((RENDER/row['job_id']/('verified-input-'+digest[:16]+'.json')).read_text())
    text=evidence['spoken_text']
    if evidence['voice']!=SELECTED_VOICES[lang][1] or hashlib.sha256(text.encode()).hexdigest()!=digest:continue
-   if not evidence['visuals'] or not all(item.get('media_type')=='diagram' for item in evidence['visuals']):continue
+   if not any(item.get('media_type')=='diagram' for item in evidence['visuals']):continue
    return target*natural_duration_ms(text,lang)/receipt['duration_ms']
   except (OSError,ValueError,TypeError,KeyError):continue
  return target
