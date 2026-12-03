@@ -1,5 +1,9 @@
 # Current Studio release — 2026-12-03
 
+Studio runs application commit `3a2566e`. Translated research can keep the business audience in a source query without requiring pronouns to occur in an article. The mixed-photo storyboard supports additional cited software and task-delegation relationships and uses measured mixed narration for timing. See [the business brief and photo-only control](../acceptance/factory-universal/2026-12-03-business-brief/README.md).
+
+# Earlier Studio release — 2026-12-03
+
 Studio runs application commit `f60c4bb`. The worker recovers subjects from short Russian and Ukrainian how-questions through verified Wikipedia language links. It can select licensed telescope observations for compact stellar objects and checks that formation questions retain an explanation even when measured narration is reused. See [the failed requests, frame review and deployment evidence](../acceptance/factory-universal/2026-12-02-telescope-observations/README.md).
 
 # Earlier Studio release — 2026-12-02
