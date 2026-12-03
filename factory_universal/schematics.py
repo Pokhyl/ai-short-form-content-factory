@@ -40,7 +40,7 @@ def relation(text):
         return "extension"
     if contains(REPETITIVE) and contains(TASKS) and contains(SOFTWARE_AGENTS):
         return "delegation"
-    if contains(CODE) and contains(r"\b(?:speciali[sz](?:ed|t) (?:BPA )?tools?|спеціалізован\w* інструмент\w*|специализирован\w* инструмент\w*|specjalistyczn\w* narzędz\w*)\b") and contains(r"\bBPA\b"):
+    if contains(CODE) and contains(r"\b(?:speciali[sz](?:ed|t) (?:BPA )?tools?|спеціалізован\w* інструмент\w*|специализирован\w* инструмент\w*|specjalistyczn\w* narzędz\w*)\b") and (contains(r"\bBPA\b") or contains(BUSINESS_PROCESS) and contains(AUTOMATION)):
         return "business tools"
     if contains(BUSINESS_PROCESS) and contains(AUTOMATION):
         return "business process"
@@ -126,6 +126,14 @@ def concise_workflow_variants(text, original, profile):
         for prefix, replacement in methods.items():
             if text.startswith(prefix):
                 variants.append(replacement + text[len(prefix):])
+        options = {
+            ", from writing custom application code to using specialist BPA tools.": " from custom application code to specialized tools.",
+            ", від написання користувацького коду програми до використання спеціалізованих інструментів BPA.": " від власного коду до спеціалізованих інструментів.",
+        }
+        for candidate in list(variants):
+            for ending, shorter in options.items():
+                if candidate.endswith(ending):
+                    variants.append(candidate[:-len(ending)] + shorter)
     if meaning == "hosting":
         aside = r",\s+(?:and has been described|і був описаний|и был описан|i został opisany)\b"
         lead = re.split(aside, text, maxsplit=1, flags=re.I)[0]
