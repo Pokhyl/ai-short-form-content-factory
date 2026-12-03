@@ -1,0 +1,5 @@
+# Business audience in a source query
+
+The reported public Ukrainian 30-second job `1c16ed83-2530-4766-bd04-e407a6875a2b` stopped at research. The configured local Ukrainian-to-English translator returned “automation for your company”, and the source gate required the literal audience words. The revised lookup normalizes a terminal generic company audience to “business” while preserving the subject, and it checks the requested scope against the pinned source and the finished narration.
+
+The first revised test `52ad8b21-6de3-4ec9-acf6-2bacd28563b3` found the English Wikipedia article “Business process automation”. It stopped before voice synthesis because one delegation scene had insufficient verified media. The updated fallback can use source-backed diagram views for separately stated business process and task delegation relationships. A labelled photo of computer work can illustrate the context of a source-backed repetitive-task scene. Selected photos still pass the independent relevance, genre and duplicate checks. Earlier job records were preserved.

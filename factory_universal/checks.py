@@ -585,6 +585,16 @@ def check():
  assert not app.manufacturing_intent('powstanie warszawskie')
  assert app.translated_search_query('работа на производстве стекла','uk',lambda text,lang:{'стекла':'glass'}[text])=='manufacturing glass'
  assert app.translated_search_query('робота на керамічному виробництві у Львові','uk',lambda text,lang:'Work in the ceramic industry in Lviv')=='Work in the ceramic manufacturing in Lviv'
+ assert app.business_audience_query('automation for your company')=='business automation'
+ assert app.business_audience_query('inventory management for your firm')=='business inventory management'
+ assert app.business_audience_query('automation for your warehouse')=='automation for your warehouse'
+ business_scope=[{'strict_translated_scope':True,'business_audience_scope':True}]
+ assert app.script_covers_identifier_scope(business_scope,'автоматизаця для вашей фирмы','uk',[{'text':'Автоматизація бізнес-процесів'}])
+ assert not app.script_covers_identifier_scope(business_scope,'автоматизация склада для вашей фирмы','uk',[{'text':'Автоматизація бізнес-процесів'}])
+ desktop={'provider':'commons','depiction':'File:Worker typing at a laptop.jpg'}
+ assert app.desk_work_photo_context(desktop,{'desk_work_photo':True})
+ assert not app.desk_work_photo_context(desktop,{})
+ assert not app.desk_work_photo_context({'provider':'commons','depiction':'File:Empty desk.jpg'},{'desk_work_photo':True})
  assert app.article_supports_query({'title':'Boat building','text':'Boat manufacturing in Gdańsk includes yacht hull assembly.'},
                                   'manufacturing yachts in Gdansk')
  with patch.object(app,'cache_fetch',side_effect=lambda key,fetch:fetch()),patch.object(app,'http_json',return_value={'results':[

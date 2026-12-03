@@ -965,6 +965,11 @@ def translated_search_query(topic,lang,translate):
   if not re.search(MANUFACTURING_EN,query,re.I):return ''
  return query
 
+def business_audience_query(query):
+ # Retain the audience as a category and the whole subject as search terms.
+ match=re.fullmatch(r'(.+?)\s+for (?:your|a|the) (?:business|company|firm)\s*[.!?]?',query.strip(),re.I)
+ return 'business '+match[1].strip() if match else query
+
 def indexed_english_articles(query):
  def retrieve():
   params=urllib.parse.urlencode({'q':'site:en.wikipedia.org '+query,'format':'json','language':'en'})
@@ -1033,6 +1038,9 @@ def translated_research_sources(topic,lang,duration=None,excluded_url=''):
  if not query_configured_for(lang):return []
  query=cache_fetch('search-query-en-v2|'+QUERY_MODEL+'|'+lang+'|'+topic,lambda:translated_search_query(topic,lang,english_query))
  if not query:return []
+ search_query=business_audience_query(query)
+ business_scope=search_query!=query
+ query=search_query
  candidates=cache_fetch(source_cache_key(query,'en'),lambda:wikipedia(query,'en'))
  checked=set()
  for discover in (lambda:candidates,lambda:indexed_english_articles(query)):
@@ -1042,7 +1050,7 @@ def translated_research_sources(topic,lang,duration=None,excluded_url=''):
    if title in checked:continue
    checked.add(title)
    if 'text' in candidate and not article_supports_query(candidate,query):continue
-   sources=translated_article({**candidate,'strict_translated_scope':True,'english_search_topic':query},lang,query)
+   sources=translated_article({**candidate,'strict_translated_scope':True,'english_search_topic':query,'business_audience_scope':business_scope},lang,query)
    if not sources:continue
    if duration is None:return sources
    if not script_covers_identifier_scope(sources,topic,lang,sources):continue
@@ -1188,6 +1196,8 @@ def identifier_scope_terms(text,lang):
 def identifier_scope(sources,topic,lang):
  identifier=sources[0].get('scoped_identifier','') if sources else ''
  if not identifier and not (sources and sources[0].get('strict_translated_scope')):return set()
+ if sources[0].get('business_audience_scope'):
+  topic=re.sub(r'\b(?:для\s+(?:(?:ваш|сво)\w*\s+)?(?:фірм\w*|фирм\w*|компан\w*|бізнес\w*|бизнес\w*|підприєм\w*)|for (?:your|a|the) (?:business|company|firm))\s*[.!?]?$',{'uk':'бізнес','ru':'бизнес','en':'business','pl':'biznes'}[lang],topic,flags=re.I)
  scope=re.sub(r'\b(?:с помощью|за допомогою|za pomocą|by means of|using|ваш(?:а|ей|ої|у|е|его|ого|им|ими|их|і)?)\b',' ',topic,flags=re.I)
  return identifier_scope_terms(scope,lang)-identifier_scope_terms(identifier,lang)
 
@@ -1762,6 +1772,12 @@ OBSERVATION_LABELS={
  'ru':'Наблюдение с телескопа',
  'uk':'Спостереження телескопа',
 }
+DESK_WORK_LABELS={
+ 'en':'Illustrative photo · computer work',
+ 'pl':'Zdjęcie ilustracyjne · praca przy komputerze',
+ 'ru':'Иллюстративное фото · работа за компьютером',
+ 'uk':'Ілюстративне фото · робота за комп’ютером',
+}
 
 def hosting_photo_context(candidate,slot):
  if not slot.get('hosting_photo') or candidate.get('provider')!='commons':return False
@@ -1769,6 +1785,13 @@ def hosting_photo_context(candidate,slot):
  first=sentences(candidate.get('alt','').removeprefix(title).strip())[0]
  metadata=title+' '+first
  return bool(re.search(r'\b(?:data cent(?:er|re)s?|server (?:racks?|rooms?|cabinets?))\b',metadata,re.I))
+
+def desk_work_photo_context(candidate,slot):
+ if not slot.get('desk_work_photo') or candidate.get('provider')!='commons':return False
+ title=candidate.get('depiction','')
+ description=sentences(candidate.get('alt','').removeprefix(title).strip())[0]
+ metadata=title+' '+description
+ return bool(re.search(r'\b(?:computers?|laptops?|workstations?)\b',metadata,re.I) and re.search(r'\b(?:work\w*|typ\w*|us(?:e|es|ing)|operat\w*)\b',metadata,re.I))
 
 def discover_photos(topic,lang,slots,visual_rejections=0):
  pool=dict(DISCOVERED_PHOTOS);errors=[]
@@ -1866,6 +1889,9 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   if visual_rejections:queries=list(dict.fromkeys(visual_queries(topic,lang,slots)+queries))
  if any(slot.get('hosting_photo') for slot in slots):
   queries=['data center server racks','server room server racks',*queries]
+  commons_limit+=2
+ if any(slot.get('desk_work_photo') for slot in slots):
+  queries=['incategory:"Office work" laptop','incategory:"People with laptops" typing',*queries]
   commons_limit+=2
  for query in queries:
   key=query.casefold().strip()
@@ -2015,6 +2041,7 @@ def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
  if hosting_photo_context(p,slot):return 0
+ if desk_work_photo_context(p,slot):return 0
  operation_metadata=p.get('depiction','')+' '+p.get('alt','')[:950]
  if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
  if slot.get('occupation_scene'):
@@ -2167,6 +2194,10 @@ def release_pixel_verifier():
  trim=getattr(CDLL(None),'malloc_trim',None)
  if trim is not None:trim(0)
 def pixel_check(raw,topic,slot,candidate=None):
+ if candidate and desk_work_photo_context(candidate,slot):
+  return get_pixel_verifier().check(raw,'a photograph of a person working at a computer',set(),'',[],topic,
+   extra_positives=['A photograph showing a person typing at an office desk with a computer screen.'],
+   extra_negatives=['A computer on an empty desk.','A person standing in a meeting room without using a computer.','A screenshot of software.'])
  if candidate and hosting_photo_context(candidate,slot):
   return get_pixel_verifier().check(raw,'a photograph of physical server racks in a data center',set(),'',[],topic,
    extra_positives=['Photograph of rows of computer servers in a server room.'],
@@ -2275,6 +2306,7 @@ def photo_audit_context(topic,slot):
  if slot.get('occupation_scene'):context['occupation_caption']=slot['text']
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
  if slot.get('hosting_photo'):context['hosting_photo']=True
+ if slot.get('desk_work_photo'):context['desk_work_photo']=True
  if slot.get('general_process_material'):context['process_material']=slot['general_process_material']
  return hashlib.sha256(json.dumps(context,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
@@ -3005,18 +3037,22 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
      source_fingerprint=fingerprint(raw)
      if any(duplicate(source_fingerprint,previous)['duplicate'] for previous in fingerprints):raise ValueError('Repeated source photograph after crop or resize')
      is_context=hosting_photo_context(p,slot)
+     is_desk_work=desk_work_photo_context(p,slot)
      is_observation=not is_context and compact_object_observation(p,slot)
      if is_context:
       pixel_audit['scope']='Illustrative server infrastructure; no relationship to the named provider is claimed'
      if is_observation:
       pixel_audit['scope']='Telescope observation; the compact object is identified in the archive description'
      credit={**p,'context_label':HOSTING_PHOTO_LABELS[lang]} if is_context else {**p,'context_label':OBSERVATION_LABELS[lang]} if is_observation else p
+     if is_desk_work:
+      pixel_audit['scope']='Illustrative computer work; no particular software or business is identified'
+      credit={**p,'context_label':DESK_WORK_LABELS[lang]}
      make_card(raw,slot['text'],final,credit)
     except ImageServiceError:
      shutil.rmtree(folder,ignore_errors=True);raise
     except Exception as e:
      rejected_contexts.add(context);rejection_reasons.append(scrub_error(e));shutil.rmtree(folder,ignore_errors=True);continue
-    row=dict(credit);row.update({'visual_target':None if is_context else slot.get('visual_target'),'visual_role':'hosting context' if is_context else 'telescope observation' if is_observation else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
+    row=dict(credit);row.update({'visual_target':None if is_context or is_desk_work else slot.get('visual_target'),'visual_role':'hosting context' if is_context else 'computer work context' if is_desk_work else 'telescope observation' if is_observation else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
     found={'provider':p,'shot':shot,'path':final,'hash':row['asset_sha256'],'phash':ph,'fingerprint':source_fingerprint,'row':row};break
    if found is not None:break
   if found is None:
@@ -3061,6 +3097,7 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
   supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang) if source.get('revision_id') and citation else []
   views.append(supported)
   slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
+  slot['desk_work_photo']=bool(supported and relation(slot['text'])=='delegation')
  count=max(duration//5,2*len(slots))
  def fill_missing(beat,slot):
   view=next((view for view in views[beat] if view not in used),None)

@@ -15,6 +15,10 @@ SOFTWARE_PROCESS = r"\b(?:workflow automation|process automation|automation plat
 CODE = r"\b(?:code|код\w*|kod\w*)\b"
 LANGUAGES = ("JavaScript", "Python")
 CODE_LABELS = {"en": "Code node", "pl": "Węzeł kodu", "ru": "Узел кода", "uk": "Вузол коду"}
+BUSINESS_PROCESS = r"\b(?:business process\w*|бізнес.процес\w*|бизнес.процесс\w*|proces\w* biznesow\w*)\b"
+REPETITIVE = r"\b(?:repetitive|повторюван\w*|повторяющ\w*|powtarzaln\w*)\b"
+TASKS = r"\b(?:tasks?|завдан\w*|задач\w*|zadań|zadani\w*)\b"
+SOFTWARE_AGENTS = r"\b(?:software agents?|програмн\w* агент\w*|agent\w* programow\w*)\b"
 
 LABELS = {
     "en": ("Diagram", "Source", "Automation", "Workflow", "Nodes", "Applications and services", "Self-hosted", "Cloud"),
@@ -34,6 +38,12 @@ def relation(text):
         return "connections"
     if contains(NODES) and contains(CODE) and all(contains(r"\b" + name + r"\b") for name in LANGUAGES):
         return "extension"
+    if contains(REPETITIVE) and contains(TASKS) and contains(SOFTWARE_AGENTS):
+        return "delegation"
+    if contains(BUSINESS_PROCESS) and contains(AUTOMATION):
+        return "business process"
+    if contains(CODE) and contains(r"\b(?:specialized tools?|спеціалізован\w* інструмент\w*|специализирован\w* инструмент\w*|specjalistyczn\w* narzędz\w*)\b") and contains(r"\bBPA\b"):
+        return "business tools"
     if contains(WORKFLOW) and contains(AUTOMATION):
         return "automation"
     return ""
@@ -101,6 +111,11 @@ def concise_workflow_variants(text, original, profile):
     if not meaning or meaning != relation(original):
         return []
     variants = []
+    if meaning == "business process":
+        alias = r",\s*(?:also known as|також відом\w* як|также извест\w* как|znan\w* również jako)\s+[^,]{1,70},"
+        simpler = re.sub(alias, "", text, count=1, flags=re.I)
+        if simpler != text:
+            variants.append(simpler)
     if meaning == "hosting":
         aside = r",\s+(?:and has been described|і був описаний|и был описан|i został opisany)\b"
         lead = re.split(aside, text, maxsplit=1, flags=re.I)[0]
@@ -144,7 +159,47 @@ def diagram_views(profile, caption, original, lang):
         code = CODE_LABELS[lang]
         first, second = LANGUAGES
         return [("branches", (code, first, second)), ("pair", (code, first)), ("pair", (code, second))]
+    if meaning == "business process":
+        processes, _, _ = BUSINESS_LABELS[lang]
+        technology = {"en": "Technology", "pl": "Technologia", "ru": "Технологии", "uk": "Технології"}[lang]
+        if not all(re.search(r"\btechnolog\w*|\bтехнолог\w*", text, re.I) for text in (original, caption)):
+            return [("pair", (automation, processes))]
+        return [("chain", (technology, automation, processes)), ("pair", (automation, processes)), ("pair", (technology, automation))]
+    if meaning == "delegation":
+        _, tasks, agents = BUSINESS_LABELS[lang]
+        views = [("pair", (agents, tasks))]
+        employee = r"\b(?:employees?|працівник\w*|сотрудник\w*|pracowni\w*)\b"
+        complex_work = r"\b(?:complex|складн\w*|сложн\w*|złożon\w*)\b"
+        if all(re.search(employee, text, re.I) and re.search(complex_work, text, re.I) for text in (original, caption)):
+            people, work = WORK_LABELS[lang]
+            views.append(("pair", (people, work)))
+        if all(re.search(AUTOMATION, text, re.I) for text in (original, caption)):
+            views.append(("chain", (automation, agents, tasks)))
+        return views
+    if meaning == "business tools":
+        code, tools = BUSINESS_TOOL_LABELS[lang]
+        return [("branches", (automation, code, tools)), ("pair", (code, tools))]
     return [("chain", (topic, automation, workflow)), ("pair", (automation, workflow)), ("pair", (topic, workflow))]
+
+
+BUSINESS_LABELS = {
+    "en": ("Business processes", "Repetitive tasks", "Software agents"),
+    "pl": ("Procesy biznesowe", "Powtarzalne zadania", "Agenci programowi"),
+    "ru": ("Бизнес-процессы", "Повторяющиеся задачи", "Программные агенты"),
+    "uk": ("Бізнес-процеси", "Повторювані завдання", "Програмні агенти"),
+}
+BUSINESS_TOOL_LABELS = {
+    "en": ("Custom code", "Specialized tools"),
+    "pl": ("Własny kod", "Specjalistyczne narzędzia"),
+    "ru": ("Собственный код", "Специализированные инструменты"),
+    "uk": ("Власний код", "Спеціалізовані інструменти"),
+}
+WORK_LABELS = {
+    "en": ("Employees", "Complex work"),
+    "pl": ("Pracownicy", "Złożona praca"),
+    "ru": ("Сотрудники", "Сложная работа"),
+    "uk": ("Працівники", "Складна робота"),
+}
 
 
 def draw_diagram(path, layout, labels, citation, lang, font, wrap):
