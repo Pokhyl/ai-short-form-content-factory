@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-02
+# Current Studio release — 2026-12-03
+
+Studio runs application commit `f60c4bb`. The worker recovers subjects from short Russian and Ukrainian how-questions through verified Wikipedia language links. It can select licensed telescope observations for compact stellar objects and checks that formation questions retain an explanation even when measured narration is reused. See [the failed requests, frame review and deployment evidence](../acceptance/factory-universal/2026-12-02-telescope-observations/README.md).
+
+# Earlier Studio release — 2026-12-02
 
 Studio runs application commit `8990a4f`. Workflow-software storyboards keep verified photographs and fill remaining shots with distinct source-linked diagrams. A supported hosting scene can include a licensed infrastructure photograph with a visible illustration label in the selected language. The worker requires at least one verified photograph in this fallback. See [the mixed-scene release evidence](../acceptance/factory-universal/2026-12-02-mixed-scenes/README.md).
 
