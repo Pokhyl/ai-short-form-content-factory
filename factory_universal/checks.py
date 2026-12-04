@@ -591,10 +591,11 @@ def check():
  business_scope=[{'strict_translated_scope':True,'business_audience_scope':True}]
  assert app.script_covers_identifier_scope(business_scope,'автоматизаця для вашей фирмы','uk',[{'text':'Автоматизація бізнес-процесів'}])
  assert not app.script_covers_identifier_scope(business_scope,'автоматизация склада для вашей фирмы','uk',[{'text':'Автоматизація бізнес-процесів'}])
+ from operational_examples import photo_matches
  desktop={'provider':'commons','depiction':'File:Worker typing at a laptop.jpg'}
- assert app.desk_work_photo_context(desktop,{'desk_work_photo':True})
- assert not app.desk_work_photo_context(desktop,{})
- assert not app.desk_work_photo_context({'provider':'commons','depiction':'File:Empty desk.jpg'},{'desk_work_photo':True})
+ assert not any(photo_matches(desktop,operation) for operation in ('scan','payment','checkout'))
+ assert photo_matches({'provider':'commons','depiction':'File:Cashier scanning barcode.jpg'},'scan')
+ assert not photo_matches({'provider':'commons','depiction':'File:Payment terminal at train station.jpg'},'payment')
  assert app.article_supports_query({'title':'Boat building','text':'Boat manufacturing in Gdańsk includes yacht hull assembly.'},
                                   'manufacturing yachts in Gdansk')
  with patch.object(app,'cache_fetch',side_effect=lambda key,fetch:fetch()),patch.object(app,'http_json',return_value={'results':[

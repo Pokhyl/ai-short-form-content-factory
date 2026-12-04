@@ -22,7 +22,7 @@ POOL=ThreadPoolExecutor(max_workers=1)
 
 def implementation_hashes():
  base=Path(__file__).parent
- return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','schematics.py')}
+ return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py')}
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def connect():
@@ -1213,6 +1213,14 @@ def script_covers_identifier_scope(sources,topic,lang,slots):
  return identifier_scope(sources,topic,lang)<=identifier_scope_terms(' '.join(slot['text'] for slot in slots),lang)
 
 def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=()):
+ if sources and sources[0].get('operational_steps'):
+  from operational_examples import plans
+  candidates=[]
+  for plan in plans(sources[0],lang):
+   if len(plan)>(max_beats or max(2,int(duration//5))) or narration_digest(lang,plan) in excluded_narrations:continue
+   predicted=natural_duration_ms(' '.join(slot['text'] for slot in plan),lang)
+   if duration*710<=predicted<=duration*1150:candidates.append((abs(predicted-duration*950),plan))
+  return min(candidates,key=lambda item:item[0])[1] if candidates else []
  identifier=sources[0].get('scoped_identifier','') if sources else ''
  if sources and not sources[0].get('strict_translated_scope') and source_match_rank(topic,sources[0])==1:
   topic=sources[0]['title']
@@ -1778,12 +1786,6 @@ OBSERVATION_LABELS={
  'ru':'Наблюдение с телескопа',
  'uk':'Спостереження телескопа',
 }
-DESK_WORK_LABELS={
- 'en':'Illustrative photo · computer work',
- 'pl':'Zdjęcie ilustracyjne · praca przy komputerze',
- 'ru':'Иллюстративное фото · работа за компьютером',
- 'uk':'Ілюстративне фото · робота за комп’ютером',
-}
 
 def hosting_photo_context(candidate,slot):
  if not slot.get('hosting_photo') or candidate.get('provider')!='commons':return False
@@ -1792,18 +1794,12 @@ def hosting_photo_context(candidate,slot):
  metadata=title+' '+first
  return bool(re.search(r'\b(?:data cent(?:er|re)s?|server (?:racks?|rooms?|cabinets?))\b',metadata,re.I))
 
-def desk_work_photo_context(candidate,slot):
- if not slot.get('desk_work_photo') or candidate.get('provider')!='commons':return False
- title=candidate.get('depiction','')
- description=sentences(candidate.get('alt','').removeprefix(title).strip())[0]
- metadata=title+' '+description
- return bool(re.search(r'\b(?:computers?|laptops?|workstations?)\b',metadata,re.I) and re.search(r'\b(?:work\w*|typ\w*|us(?:e|es|ing)|operat\w*)\b',metadata,re.I))
-
 def discover_photos(topic,lang,slots,visual_rejections=0):
  pool=dict(DISCOVERED_PHOTOS);errors=[]
  profile=slots[0].get('entity_profile',{}) if slots else {}
  aliases=list(dict.fromkeys(alias for slot in slots for alias in slot.get('topic_aliases',[])))
- for query in ([] if COMMONS_ONLY or profile.get('kind')=='human' or named_astronomical_subject(profile) or named_place_subject(profile) else list(dict.fromkeys(visual_queries(topic,lang,slots)+aliases))[:7]):
+ photographic_example=any(slot.get('operation') for slot in slots)
+ for query in ([] if COMMONS_ONLY or photographic_example or profile.get('kind')=='human' or named_astronomical_subject(profile) or named_place_subject(profile) else list(dict.fromkeys(visual_queries(topic,lang,slots)+aliases))[:7]):
   key=query.casefold().strip()
   if key not in SEARCH_QUERIES['stock'] and len(SEARCH_QUERIES['stock'])>=7:continue
   SEARCH_QUERIES['stock'].add(key)
@@ -1896,9 +1892,10 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
  if any(slot.get('hosting_photo') for slot in slots):
   queries=['data center server racks','server room server racks',*queries]
   commons_limit+=2
- if any(slot.get('desk_work_photo') for slot in slots):
-  queries=['incategory:"Office work" laptop','incategory:"People with laptops" typing',*queries]
-  commons_limit+=2
+ if photographic_example:
+  from operational_examples import PHOTO_RULES
+  queries=list(dict.fromkeys(query for slot in slots for query in PHOTO_RULES[slot['operation']][0]))
+  commons_limit=max(commons_limit,len(SEARCH_QUERIES['commons'])+len(queries))
  for query in queries:
   key=query.casefold().strip()
   if key not in SEARCH_QUERIES['commons'] and len(SEARCH_QUERIES['commons'])>=commons_limit:continue
@@ -2046,8 +2043,10 @@ def depicted_process_equipment(photo,slot):
 def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
+ if slot.get('operation'):
+  from operational_examples import photo_matches
+  return 20 if photo_matches(p,slot['operation']) else -1
  if hosting_photo_context(p,slot):return 0
- if desk_work_photo_context(p,slot):return 0
  operation_metadata=p.get('depiction','')+' '+p.get('alt','')[:950]
  if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
  if slot.get('occupation_scene'):
@@ -2200,10 +2199,12 @@ def release_pixel_verifier():
  trim=getattr(CDLL(None),'malloc_trim',None)
  if trim is not None:trim(0)
 def pixel_check(raw,topic,slot,candidate=None):
- if candidate and desk_work_photo_context(candidate,slot):
-  return get_pixel_verifier().check(raw,'a photograph of a person working at a computer',set(),'',[],topic,
-   extra_positives=['A photograph showing a person typing at an office desk with a computer screen.'],
-   extra_negatives=['A computer on an empty desk.','A person standing in a meeting room without using a computer.','A screenshot of software.'])
+ if slot.get('operation'):
+  from operational_examples import PHOTO_RULES
+  action=PHOTO_RULES[slot['operation']][2]
+  return get_pixel_verifier().check(raw,action,set(),'',[],topic,
+   extra_positives=['A documentary photograph of '+action+'.'],
+   extra_negatives=['A person at a generic office desk with a laptop.','A logo, diagram or packaging graphic.','A city street or exterior with no visible checkout equipment.'])
  if candidate and hosting_photo_context(candidate,slot):
   return get_pixel_verifier().check(raw,'a photograph of physical server racks in a data center',set(),'',[],topic,
    extra_positives=['Photograph of rows of computer servers in a server room.'],
@@ -2312,7 +2313,7 @@ def photo_audit_context(topic,slot):
  if slot.get('occupation_scene'):context['occupation_caption']=slot['text']
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
  if slot.get('hosting_photo'):context['hosting_photo']=True
- if slot.get('desk_work_photo'):context['desk_work_photo']=True
+ if slot.get('operation'):context['operation']=slot['operation']
  if slot.get('general_process_material'):context['process_material']=slot['general_process_material']
  return hashlib.sha256(json.dumps(context,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
@@ -2589,7 +2590,7 @@ def source_verified_native_plan(evidence,receipt,sources,topic,lang,duration):
  return slots
 
 def completed_narration_plan(sources,topic,lang,duration,excluded=()):
- if any(source.get('translation_model') for source in sources):return None
+ if any(source.get('translation_model') or source.get('operational_steps') for source in sources):return None
  entity=sources[0].get('entity_profile',{}).get('id') if sources else None
  if not entity:return None
  try:
@@ -2867,8 +2868,8 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
    if error.code in {429,503}:raise ImageServiceError(error.code) from error
   except (OSError,ValueError):pass
   return False
- preferred=duration*2//5
  minimum=max(duration//5,len(slots)*2)
+ preferred=minimum if sources[0].get('operational_steps') else duration*2//5
  shot_count=preferred
  last_unavailable=None
  for _ in range(preferred+2):
@@ -3043,22 +3044,21 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
      source_fingerprint=fingerprint(raw)
      if any(duplicate(source_fingerprint,previous)['duplicate'] for previous in fingerprints):raise ValueError('Repeated source photograph after crop or resize')
      is_context=hosting_photo_context(p,slot)
-     is_desk_work=desk_work_photo_context(p,slot)
      is_observation=not is_context and compact_object_observation(p,slot)
      if is_context:
       pixel_audit['scope']='Illustrative server infrastructure; no relationship to the named provider is claimed'
      if is_observation:
       pixel_audit['scope']='Telescope observation; the compact object is identified in the archive description'
      credit={**p,'context_label':HOSTING_PHOTO_LABELS[lang]} if is_context else {**p,'context_label':OBSERVATION_LABELS[lang]} if is_observation else p
-     if is_desk_work:
-      pixel_audit['scope']='Illustrative computer work; no particular software or business is identified'
-      credit={**p,'context_label':DESK_WORK_LABELS[lang]}
+     if slot.get('operation'):
+      from operational_examples import LABELS
+      credit={**p,'context_label':LABELS[lang]}
      make_card(raw,slot['text'],final,credit)
     except ImageServiceError:
      shutil.rmtree(folder,ignore_errors=True);raise
     except Exception as e:
      rejected_contexts.add(context);rejection_reasons.append(scrub_error(e));shutil.rmtree(folder,ignore_errors=True);continue
-    row=dict(credit);row.update({'visual_target':None if is_context or is_desk_work else slot.get('visual_target'),'visual_role':'hosting context' if is_context else 'computer work context' if is_desk_work else 'telescope observation' if is_observation else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
+    row=dict(credit);row.update({'visual_target':None if is_context else slot.get('visual_target'),'visual_role':'hosting context' if is_context else 'telescope observation' if is_observation else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
     found={'provider':p,'shot':shot,'path':final,'hash':row['asset_sha256'],'phash':ph,'fingerprint':source_fingerprint,'row':row};break
    if found is not None:break
   if found is None:
@@ -3070,7 +3070,11 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   used_origins.update(photo_origins(found['provider']));hashes.append(found['phash']);fingerprints.append(found['fingerprint']);used_ids.add((found['provider']['provider'],found['provider']['id']));selected.append(found);selected_positions[i]=found
   update(jid,progress=max(20+int(len(selected)*25/visual_count),(get_job(jid) or {}).get('progress',0)),message='Prepared '+str(len(selected))+' of '+str(visual_count)+' unique photos')
  if fill_missing is not None:
-  if not selected_positions:raise ValueError('No suitable licensed photographs were verified for this storyboard')
+  from storyboard import SceneUnavailable
+  opening=next((index for index in selected_positions if beat_for_shot[index]==0),None)
+  if opening is None:raise SceneUnavailable(slots[0],'The opening has no verified photograph supporting its caption')
+  if len(selected_positions)<2:raise SceneUnavailable(slots[0],'There are fewer than two verified photographs for this storyboard')
+  if opening and 0 not in selected_positions:selected_positions[0]=selected_positions.pop(opening)
   for index,beat in enumerate(beat_for_shot):
    if index not in selected_positions:
     selected_positions[index]=fill_missing(beat,slots[beat])
@@ -3082,6 +3086,9 @@ def beat_source(slot,source):
  span=slot['source_sentence'];start=slot['source_position']
  if not source.get('translation_model'):
   proof={'source_span':span,'source_start':start}
+  if source.get('operational_steps'):
+   if start<0 or source['text'][start:start+len(span)]!=span:raise ValueError('Example lost its cited source passage')
+   proof.update(source_language=source['source_language'],source_revision_url=source['revision_url'])
   if source.get('source_sha256'):
    if start<0 or source['text'][start:start+len(span)]!=span:raise ValueError('Narration lost its occupational source passage')
    proof['source_sha256']=source['source_sha256']
@@ -3103,7 +3110,6 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
   supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang) if source.get('revision_id') and citation else []
   views.append(supported)
   slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
-  slot['desk_work_photo']=bool(supported and relation(slot['text'])=='delegation')
  count=max(duration//5,2*len(slots))
  # A long caption can attract more shots than its source supports. Reserve
  # the verified diagram capacity when it can cover a complete layout.
@@ -3131,6 +3137,21 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
   return {'shot':shot,'path':final,'hash':sha,'row':row}
  return _prepare_visuals(jid,sources,topic,lang,duration,slots,count,count,fill_missing=fill_missing)
 
+def operational_example(sources,topic,lang,duration):
+ from operational_examples import cited_steps
+ from storyboard import ensure_source
+ primary=sources[0]
+ if source_title_key(primary['title'])!='business process automation':return []
+ if primary.get('business_audience_scope'):
+  if identifier_scope(sources,topic,lang)!=identifier_scope_terms({'uk':'автоматизація бізнесу','ru':'автоматизация бизнеса','pl':'automatyzacja biznesu','en':'business automation'}[lang],lang):return []
+ elif not exact_source_title(topic,primary['title']):return []
+ source={'title':'Point of sale','visual_title':'Point of sale','url':'https://en.wikipedia.org/wiki/Point_of_sale',
+         'source_language':'en','retrieval_note':'Concrete example of business automation at a retail checkout'}
+ ensure_source([source],'en',sys.modules[__name__])
+ source['entity_profile']=entity_profile([source],'en')
+ source['operational_steps']=cited_steps(source,sentences)
+ return [source] if source['operational_steps'] and plan_script([source],topic,lang,duration) else []
+
 def run_job(jid):
  j=get_job(jid);topic=j['topic'];lang=j['language'];duration=j['duration_s']
  try:
@@ -3152,6 +3173,8 @@ def run_job(jid):
   if subject_rejected(topic,lang,sources[0].get('entity_profile',{}).get('id')):
    partial={'sources':[{'title':source['title'],'url':source['url']} for source in sources[:3]],'resolved_topic':sources[0]['title'],'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'input_needed':'This source interpretation was rejected. Add context to specify the subject you mean.'}
    update(jid,status='needs_input',stage='research',progress=0,message=partial['input_needed'],error=None,manifest=json.dumps(partial,ensure_ascii=False));return
+  example=operational_example(sources,topic,lang,duration)
+  if example and not subject_rejected(topic,lang,example[0]['entity_profile'].get('id')):sources=example
   slots=plan_script(sources,topic,lang,duration)
   if not slots and not sources[0].get('translation_model'):
    translated=translated_research_sources(topic,lang,duration)
@@ -3172,6 +3195,7 @@ def run_job(jid):
    else:
     try:prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)
     except (ShotCapacityError,SceneUnavailable):
+     if sources[0].get('operational_steps'):raise
      if not workflow_profile(sources[0].get('entity_profile',{})):raise
      sources[0]['schematic_plan']=True
      raise SchematicPlanRequired('Plan distinct source-linked diagram scenes') from None

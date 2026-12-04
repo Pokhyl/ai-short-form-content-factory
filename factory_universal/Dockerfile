@@ -10,6 +10,7 @@ COPY storyboard.py /app/storyboard.py
 COPY source_translation.py /app/source_translation.py
 COPY schematics.py /app/schematics.py
 COPY occupational_sources.py /app/occupational_sources.py
+COPY operational_examples.py /app/operational_examples.py
 COPY photo_duplicates.py /app/photo_duplicates.py
 COPY renderer.py /app/renderer.py
 COPY alignment_core.py /app/alignment_core.py
