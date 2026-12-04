@@ -6,7 +6,7 @@ Studio: https://studio.hodor.com.pl/ — no password.
 
 ## Delivery
 
-Workflow software can use original labelled diagrams for shots where the worker cannot verify suitable licensed photographs. The worker retains verified photographs and requires at least one for the storyboard. Hosting scenes supported by the cited source can show licensed server infrastructure with a visible, localized illustration label. The manifest identifies each diagram and its cited revision. [Release evidence](../acceptance/factory-universal/2026-12-02-mixed-scenes/README.md)
+Workflow software can use original labelled diagrams for shots where the worker cannot verify suitable licensed photographs. The worker requires a verified photograph for the opening caption and at least two verified photographs for the mixed storyboard. Hosting scenes supported by the cited source can show licensed server infrastructure with a visible, localized illustration label. The manifest identifies each diagram and its cited revision. [Release evidence](../acceptance/factory-universal/2026-12-02-mixed-scenes/README.md)
 
 The public form creates a 60-second Ukrainian MP4 on the updated scene-selection pipeline. The volcano acceptance checked browser playback, the selected native voice, 1,800 frames, 24 photographs and credits. See [the long-scene release evidence](../acceptance/factory-universal/2026-11-23-long-scenes/README.md) for the named-location and insect-identity checks and the remaining quality limits.
 

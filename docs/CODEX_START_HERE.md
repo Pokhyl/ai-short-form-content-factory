@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-03
+# Current Studio release — 2026-12-04
+
+Studio runs application commit `c8b624b`. Mixed storyboards require a verified photo for the opening caption and at least two verified photos overall. Broad business automation can use a cited retail example that illustrates scanning, payment and checkout with photographs. See [the review and deployment evidence](../acceptance/factory-universal/2026-12-04-operational-photos/README.md).
+
+# Earlier Studio release — 2026-12-03
 
 Studio runs application commit `3a2566e`. Translated research can keep the business audience in a source query without requiring pronouns to occur in an article. The mixed-photo storyboard supports additional cited software and task-delegation relationships and uses measured mixed narration for timing. See [the business brief and photo-only control](../acceptance/factory-universal/2026-12-03-business-brief/README.md).
 
