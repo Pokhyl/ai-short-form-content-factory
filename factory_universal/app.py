@@ -2869,7 +2869,7 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
   except (OSError,ValueError):pass
   return False
  minimum=max(duration//5,len(slots)*2)
- preferred=minimum if sources[0].get('operational_steps') else duration*2//5
+ preferred=minimum if any(slot.get('operation') for slot in slots) else duration*2//5
  shot_count=preferred
  last_unavailable=None
  for _ in range(preferred+2):
