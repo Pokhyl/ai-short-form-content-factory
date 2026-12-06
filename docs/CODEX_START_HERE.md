@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-06
+# Current Studio release — 2026-12-07
+
+Studio runs application commit `e97dd2b`. The worker recovers subjects from supported causal questions, checks that the narration contains an explanation and searches for scene-matched photographs. The public Ukrainian 45-second request about reaching nearby stars produced 1,350 frames and played in Chrome. The English tide control now uses coastal photographs throughout. See [the source, midpoint and deployment checks](../acceptance/factory-universal/2026-12-07-causal-questions/README.md).
+
+# Earlier Studio release — 2026-12-06
 
 Studio runs application commit `6900687`. The storyboard prefers a portrait photograph when source and scene relevance are equal. A clearly depicted operation still takes precedence. The renderer preserves the full photograph and its proportions. See [the portrait frame and deployment checks](../acceptance/factory-universal/2026-12-06-portrait-photos/README.md).
 
