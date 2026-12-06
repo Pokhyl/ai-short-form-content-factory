@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-04
+# Current Studio release — 2026-12-06
+
+Studio runs application commit `6900687`. The storyboard prefers a portrait photograph when source and scene relevance are equal. A clearly depicted operation still takes precedence. The renderer preserves the full photograph and its proportions. See [the portrait frame and deployment checks](../acceptance/factory-universal/2026-12-06-portrait-photos/README.md).
+
+# Earlier Studio release — 2026-12-04
 
 Studio runs application commit `c8b624b`. Mixed storyboards require a verified photo for the opening caption and at least two verified photos overall. Broad business automation can use a cited retail example that illustrates scanning, payment and checkout with photographs. See [the review and deployment evidence](../acceptance/factory-universal/2026-12-04-operational-photos/README.md).
 
