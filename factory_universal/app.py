@@ -2194,8 +2194,14 @@ def photo_score(p,slot,topic):
   # Exclude consumer packaging unless the definition concerns that product.
   product=r'\b(?:detergents?|laundry pods?|brand packaging|product packaging|product labels?)\b'
   metadata=p.get('depiction','')+' '+p.get('alt','')+' '+' '.join(semantic_categories(p))
-  subject=' '.join((topic,slot.get('text',''),slot.get('entity_profile',{}).get('visual_description','')))
+  description=slot.get('entity_profile',{}).get('visual_description','')
+  subject=' '.join((topic,slot.get('text',''),description))
   if re.search(product,metadata,re.I) and not re.search(product,subject,re.I):return -1
+  # For water-level phenomena, require visual context beyond a matching name.
+  # Commons search result pages can omit a file's product categories.
+  water_level=r'\b(?:sea levels?|water levels?|tidal ranges?|storm surges?)\b'
+  coast=r'\b(?:water|sea|ocean|coast\w*|shore\w*|beach\w*|estuaries|estuary|harbou?rs?|mudflats?|tidal|(?:high|low|incoming|outgoing|spring|neap) tide)\b'
+  if re.search(water_level,description,re.I) and not re.search(coast,metadata,re.I):return -1
  if slot.get('operation'):
   from operational_examples import photo_score as operation_score
   return operation_score(p,slot['operation'])

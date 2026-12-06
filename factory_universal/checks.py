@@ -32,6 +32,10 @@ def check():
  assert app.photo_score(pods,{'causal_question':True,'entity_profile':{'kind':'concept','visual_description':'rise and fall of sea levels'}},'Tide')<0
  pods={'depiction':'File:Spring Meadow Tide pod.jpg','alt':'A Spring Meadow Tide Pod.','categories':['Category:Detergent pods','Category:Tide (brand)']}
  assert app.photo_score(pods,{'causal_question':True},'Tide')<0
+ tide_slot={'causal_question':True,'text':'Tides rise and fall.','entity_profile':{'kind':'concept','visual_description':'the rise and fall of sea level'}}
+ assert app.photo_score({**pods,'categories':[]},tide_slot,'Tide')<0
+ assert app.photo_score({'depiction':'File:Low tide on the coast.jpg','alt':'Coastal mud exposed at low tide.',
+                         'width':1200,'height':1000},tide_slot,'Tide')>=0
  assert app.stellar_travel_support('Зіткнення з міжзоряним пилом може завдати шкоди кораблю.')
  unresolved={'title':'Interstellar travel','question_topic':'Міжзоряний політ','text':'','stellar_travel_question':True}
  assert app.plan_script([unresolved],original,'uk',45)==[]
