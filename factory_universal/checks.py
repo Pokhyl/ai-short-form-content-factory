@@ -2,6 +2,39 @@ import app
 import storyboard
 
 def check():
+ original='Почему мы никогда не долетим до соседних звезд'
+ assert app.stellar_travel_question(original)
+ assert app.stellar_travel_question('Чому ми не зможемо долетіти до найближчих зірок?')
+ assert app.stellar_travel_question('Why can’t we fly to neighboring stars?')
+ assert app.stellar_travel_question('Dlaczego nie możemy dolecieć do najbliższych gwiazd?')
+ assert not app.stellar_travel_question('Почему мы не долетим до соседних планет?')
+ assert not app.stellar_travel_question('Почему мы не долетим до соседних звезд на солнечном парусе?')
+ assert app.causal_question_query('Why are there ocean tides?')=='ocean tides'
+ assert app.causal_question_query('Dlaczego występują pływy morskie?')=='pływy morskie'
+ assert app.causal_question_query('Why are there no tides here?')=='no tides here'
+ assert app.has_causal_evidence('Tides are caused by gravitational forces.',{'tide'},'en')
+ assert not app.has_causal_evidence('Tides rise. Waves form because the wind pushes the water.',{'tide'},'en')
+ distance='До Проксими Центавра приблизно 4,243 світлових років.'
+ obstacle='Для швидкості світла знадобилася б величезна енергія.'
+ source={'stellar_travel_question':True}
+ assert not app.script_covers_identifier_scope([source],original,'uk',[{'text':distance}])
+ assert app.script_covers_identifier_scope([source],original,'uk',[{'text':distance},{'text':obstacle}])
+ sky={'provider':'commons','depiction':'File:Proxima Centauri.jpg','alt':'A Hubble telescope observation of Proxima Centauri.','creator':'ESA/Hubble & NASA'}
+ scene=app.stellar_travel_scene({'text':distance,'source_sentence':distance,'source_position':0},{})
+ assert app.stellar_scene_photo(sky,scene)
+ assert not app.stellar_scene_photo({**sky,'depiction':'File:Artist’s impression of Proxima Centauri.jpg'},scene)
+ assert not app.stellar_scene_photo({**sky,'depiction':'File:Alpha Centauri.jpg','alt':'Hubble telescope observation of Alpha Centauri.'},scene)
+ assert not app.stellar_scene_photo({**sky,'alt':'Hubble was studying Proxima Centauri. Object Name: Asteroid Trail in Centaurus'},scene)
+ assert not app.stellar_scene_photo({**sky,'depiction':'File:Parallel observation.jpg',
+  'alt':'Hubble was studying Proxima Centauri. Its parallel observation depicts a typical Milky Way star field.'},scene)
+ assert not app.stellar_scene_photo(sky,{'kind':'spacecraft context','names':[]})
+ pods={'depiction':'File:Detergent pod.jpg','alt':'A Tide laundry pod.','categories':['Category:Laundry detergents']}
+ assert app.photo_score(pods,{'causal_question':True,'entity_profile':{'kind':'concept','visual_description':'rise and fall of sea levels'}},'Tide')<0
+ assert app.stellar_travel_support('Зіткнення з міжзоряним пилом може завдати шкоди кораблю.')
+ unresolved={'title':'Interstellar travel','question_topic':'Міжзоряний політ','text':'','stellar_travel_question':True}
+ assert app.plan_script([unresolved],original,'uk',45)==[]
+ assert app.sentences('Зонд подолав 173 а. о., рухаючись від Сонця. Далі він прямує міжзоряним простором.')==[
+  'Зонд подолав 173 а. о., рухаючись від Сонця.','Далі він прямує міжзоряним простором.']
  from schematics import apply_pronunciation,cited_pronunciation,diagram_views
  workflow={'id':'Q123','name':'Example','visual_description':'a workflow automation platform'}
  intro='Example is a workflow automation platform.'

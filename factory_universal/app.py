@@ -494,6 +494,7 @@ def wikipedia(topic,lang):
 def sentences(paragraph):
  abbreviations=r'\b(?:e\.g|i\.e|U\.S|U\.K|Mr|Mrs|Dr|Prof|Inc|Ltd|Corp|Co|im|np|m\.in|m\.st|нар|род|itp|itd|tj|tzn|tzw|ok|godz|proc|por|rys|św|woj|pow|млн|млрд|тис|тыс|т\.е|т\.д|т\.п|гг|рис|ім|ст)\.'
  abbreviations+=r'|\b(?:ul|al|pl)\.(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ])|(?<=\b[12]\d{3} )r\.'
+ abbreviations+=r'|(?<=\d\s)(?:а\.\s*[ое]|a\.\s*u)\.(?=\s*[,;])'
  protected=re.sub(abbreviations,lambda match:match.group(0).replace('.',chr(0x2024)),paragraph,re.I)
  protected=re.sub(r'(?<!\w)([A-ZА-ЯІЇЄҐ])\.(?=\s+[A-ZА-ЯІЇЄҐ])',lambda match:match.group(1)+chr(0x2024),protected)
  return [part.replace(chr(0x2024),'.') for part in re.split(r'(?<=[.!?])\s+',protected.strip())]
@@ -761,10 +762,102 @@ def formation_explanation(text):
 def formation_off_topic(text):
  return bool(re.search(r'\b(?:mergers?|kilonov\w*|gravitational waves|кілонов\w*|злиття|слияние|zderzeni\w*|annihilat\w*|анігілю\w*|аннигил\w*)\b',text,re.I))
 
+def causal_question_body(topic):
+ match=re.match(r'^\s*(?:why|dlaczego|czemu|почему|отчего|чому)\s+(.+?)\s*[?!.]*\s*$',topic,re.I)
+ return match[1] if match else ''
+
+def causal_question_query(topic):
+ body=causal_question_body(topic)
+ # Remove existential question framing while retaining the whole subject,
+ # including negation, dates, places and other modifiers.
+ return re.sub(r'^(?:are there|is there|there (?:are|is)|(?:существуют|існують|istnieją|występują))\s+','',body,flags=re.I)
+
+def has_causal_evidence(text,required,lang):
+ markers=r'\b(?:caused by|causes?|causing|because|due to|result(?:s|ing)? from|aris(?:e|es|ing) from|przyczyn\w*|w wyniku|wskutek|spowodowan\w*|wywołan\w*|через|внаслідок|спричинен\w*|зумовлен\w*|вследствие|из-за|потому что|обусловлен\w*|вызыва\w*)\b'
+ return any(required<=grounding_terms(sentence,lang) and re.search(markers,sentence,re.I)
+            and not context_dependent_sentence(sentence)
+            for sentence in sentences(text))
+
+def stellar_travel_question(topic):
+ # Match the travel relation and its destination together. Keep additional
+ # constraints (a named star, propulsion method, date, etc.) in normal search.
+ body=causal_question_body(topic).casefold().replace('ё','е').replace('’',"'")
+ patterns=(
+  r"(?:(?:will|can|could|can't|couldn't|won't)\s+)?(?:(?:we|humans|people|humanity)\s+)?(?:(?:will|can|could|cannot|can't|couldn't|won't|never|not)\s+)*(?:fly|travel|go|get)\s+to\s+(?:the\s+)?(?:(?:nearby|nearest|neighboring|neighbouring|other)\s+)?stars",
+  r'(?:(?:ми|мы)\s+)?(?:(?:ніколи|никогда|не|можемо|можем|зможемо|сможем)\s+)*(?:[дп]олет\w*|лет\w*|[дп]оліт\w*|літ\w*|дістатися|добратися)\s+(?:до|к)\s+(?:(?:найближч|ближайш|соседн|сусідн|друг|інш)\w*\s+)?(?:звезд|зір|зор)\w*',
+  r'(?:(?:nigdy|nie|możemy)\s+)*(?:dolec\w*|polec\w*|lecieć|dotrzeć)\s+do\s+(?:(?:najbliższ|sąsiedn|inn)\w*\s+)?gwiazd',
+ )
+ return any(re.fullmatch(pattern,body) for pattern in patterns)
+
+def stellar_travel_evidence(text):
+ distance=r'\b(?:light[ -]years?|світлов\w*|светов\w*|lat świetlnych|lata świetlne)\b'
+ obstacle=r'\b(?:speed of light|швидк\w* світла|скорост\w* света|prędkoś\w* światła|propulsion technolog\w*|(?:рушійн\w*|силов\w*|двигательн\w*) технолог\w*|technologi\w* napęd\w*|(?:speed|швидк\w*|скорост\w*|prędkoś\w*)\b.{0,175}\b(?:current spacecraft|сучасн\w* космічн\w* апарат\w*|современн\w* космическ\w* аппарат\w*|współczesn\w* statk\w* kosmiczn\w*))\b'
+ return {name for name,pattern in (('distance',distance),('obstacle',obstacle)) if re.search(pattern,text,re.I)}
+
+def stellar_travel_support(text):
+ # Keep additional complete engineering facts available when a measured
+ # alternate narration needs a longer or shorter set of source sentences.
+ hazards=r'\b(?:interstellar dust|міжзорян\w* пил\w*|межзвездн\w* пыл\w*|pył\w* międzygwiezdn\w*)\b'
+ impact=r'\b(?:collision\w*|damage\w*|зіткнен\w*|шкод\w*|столкновен\w*|поврежден\w*|zderze\w*|uszkodz\w*)\b'
+ return bool(re.search(hazards,text,re.I) and re.search(impact,text,re.I))
+
+STELLAR_DISTANCE_TARGETS={
+ 'Proxima Centauri':r'proxim\w*\s+centaur\w*|проксим\w*\s+центавр\w*',
+ 'Alpha Centauri':r'alpha\s+centaur\w*|альфа\s+центавр\w*|alfa\s+centaur\w*',
+ "Barnard's Star":r'barnard.s star|(?:звезд\w*|зір\w*)\s+барнард\w*|gwiazd\w*\s+barnard\w*',
+}
+
+def stellar_travel_scene(slot,source):
+ span=source.get('translated_spans',{}).get(str(slot['source_position']),{}).get('source_span',slot['source_sentence'])
+ names=[name for name,pattern in STELLAR_DISTANCE_TARGETS.items() if re.search(pattern,span,re.I)]
+ if names:return {'kind':'star observation','names':names}
+ if re.search(r'\b(?:voyager|вояджер)\W*([12])\b',span,re.I):
+  return {'kind':'spacecraft','names':['Voyager '+number for number in re.findall(r'\b(?:voyager|вояджер)\W*([12])\b',span,re.I)]}
+ if 'distance' not in stellar_travel_evidence(slot['text']):
+  return {'kind':'spacecraft context','names':[]}
+ return {'kind':'star field','names':[]}
+
+def stellar_scene_photo(photo,scene):
+ if photo['provider']!='commons':return False
+ title=photo.get('depiction','')
+ details=photo.get('alt','').removeprefix(title).strip()
+ metadata=' '.join((title,details,' '.join(semantic_categories(photo))))
+ if re.search(r'\b(?:replica|artist.s|impression|illustration|diagram|simulation|annotated|scale model|engineering model|concept art|rendering|logo|chart|plot)\b',title+' '+sentences(details)[0],re.I):return False
+ if scene['kind'] in {'star field','star observation'}:
+  if scene['names']:
+   def depicts(pattern):
+    return re.search(pattern,title,re.I) or any(
+     re.search(r'\b(?:shows?|depicts?|pictured|photograph of|image of|can be seen)\b[^.!?]{0,180}'+pattern,sentence,re.I)
+     for sentence in sentences(details))
+   if not any(depicts(STELLAR_DISTANCE_TARGETS[name]) for name in scene['names']):return False
+  if re.search(r'asteroid streak|asteroid trail|(?:object name|object description):[^.]{0,80}(?:asteroid|comet)|\bcomet\b',title+' '+details,re.I):return False
+  # A wide survey image can contain the named star even if it is only a point.
+  credited=photo.get('creator','')+' '+details
+  return bool(re.search(r'\b(?:NASA|ESA|Hubble|ESO|STScI|Digitized Sky Survey|NOIRLab|Pan-STARRS|observatory)\b',credited,re.I)
+              and re.search(r'\b(?:telescope|sky survey|field of view|wide.field|imaged|observation|astrophotograph\w*)\b',metadata,re.I))
+ if scene['names'] and not any(re.search(r'\b'+re.escape(name).replace(r'\ ',r'[ -]')+r'\b',metadata,re.I) for name in scene['names']):return False
+ if scene['kind']=='spacecraft context' and re.search(r'\b(?:telescope|observator\w*|enclosure box|illustrations?)\b',title,re.I):return False
+ return bool(re.search(r'\b(?:spacecraft|space probe|spacecraft bus)\b',metadata,re.I)
+             and re.search(r'\b(?:clean room|cleanroom|prelaunch|pre.launch|assembly|integration|technicians?|testing|processing)\b',metadata,re.I))
+
+def stellar_travel_queries(slots):
+ queries=[]
+ for slot in slots:
+  scene=slot.get('stellar_scene',{})
+  names=scene.get('names',[])
+  if scene.get('kind')=='star observation':queries.extend(query for name in names for query in (name,name+' telescope'))
+  elif scene.get('kind')=='star field':queries.extend(('stellar field Digitized Sky Survey','star field Hubble Milky Way'))
+  elif scene.get('kind')=='spacecraft':
+   queries.extend(query for name in names for query in (name+' spacecraft',name+' assembly',name.split()[0]+' spacecraft testing'))
+  elif scene.get('kind')=='spacecraft context':queries.extend(('space probe spacecraft clean room','spacecraft prelaunch processing','spacecraft assembly'))
+ return list(dict.fromkeys(queries))
+
 def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narrations=(),max_beats=100):
   from schematics import apply_pronunciation,cited_pronunciation,concise_workflow_variants,diagram_views,explicit_hosting_subject,relation,workflow_profile
   target_ms=(duration_s if duration_s is not None else count*5)*1000
   formation=formation_request(sources,topic)
+  stellar_travel=bool(sources and sources[0].get('stellar_travel_question'))
+  causal_scope=set(sources[0].get('causal_question_terms',())) if sources else set()
   object_terms=grounding_terms(sources[0]['title'] if formation else topic,lang)
   scope=identifier_scope(sources,topic,lang)
   translated_focus=(scope-{'company'}) if sources and sources[0].get('translation_model') else set()
@@ -789,7 +882,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
     definition_index=0;definition=safe_lead
     source_positions[(0,safe_lead)]=sources[0]['text'].find(safe_lead);source_spans[(0,safe_lead)]=safe_lead
 
-  if not definition and source_overview_mode(sources):
+  if not definition and source_overview_mode(sources) and not stellar_travel:
    paragraph=next((p for p in sources[0]['text'].splitlines() if p.strip()),'')
    original=sentences(paragraph)[0] if paragraph else ''
    lead=original if sources[0].get('translation_model') else re.sub(r'\s+([,.;:!?])',r'\1',omit_parenthetical_asides(original)).strip()
@@ -849,6 +942,8 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      if human:sentence=retain_named_model_asides(sentence)
      if human or definition:sentence=omit_parenthetical_asides(sentence)
      proof=src.get('translated_spans',{}).get(str(source_position),{})
+     if stellar_travel and lang=='uk' and re.search(r'\bpropulsion technolog',proof.get('source_span',''),re.I):
+      sentence=sentence.replace('силових технологій','рушійних технологій')
      diagram=diagram_views(sources[0]['entity_profile'],sentence,proof.get('source_span',original_sentence),lang) if distinct_diagrams else []
      if distinct_diagrams and not diagram:continue
      hosting=False
@@ -871,7 +966,10 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      if not first or not (first.group().isupper() or first.group().isdigit() or named_lead):continue
      context_text=sentences(sentence)[0] if connected_block else sentence
      if context_dependent_sentence(context_text):continue
-     if not sentence.endswith(('.', '!', '?')) or not (5 if process_intent or formation else 8)<=len(words)<=(90 if definition and process_intent else 60 if definition else 24 if process_intent else 36):continue
+     if not sentence.endswith(('.', '!', '?')) or not (5 if process_intent or formation or stellar_travel else 8)<=len(words)<=(90 if definition and process_intent else 60 if definition else 24 if process_intent else 36):continue
+     if stellar_travel and (
+         not (stellar_travel_evidence(sentence) or stellar_travel_support(sentence))
+         or re.search(r'[⁇�]|\b(?:hypothetical|гіпотетич\w*|гипотетич\w*|hipotetycz\w*)\b',sentence,re.I)):continue
      if formation and not re.search(r'\b(?:collaps\w*|supernov\w*|newly formed|dens\w*|radius|rotat\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|народж\w*|густин\w*|плотност\w*|радіус\w*|радиус\w*|supernow\w*|zapad\w*|gęstoś\w*)\b',sentence,re.I):continue
      if formation and (formation_off_topic(sentence) or re.search(r'\b(?:вони|they)\b|[ρ=]',sentence,re.I)):continue
      if formation and '☉' in sentence:
@@ -889,16 +987,17 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      sentence_terms=grounding_terms(sentence,lang);combined=sentence_terms|title_terms
      topic_hits=len(combined&object_terms);needed=min(2,len(object_terms))
      if object_terms&bottle_words and combined&container_words:topic_hits=max(topic_hits,min(2,len(object_terms)))
-     if focus and not human and not (diagram or sentence_terms&focus or src.get('strict_translated_scope') and scope_hits):continue
+     if focus and not human and not (stellar_travel or diagram or sentence_terms&focus or src.get('strict_translated_scope') and scope_hits):continue
      direct_topic=(human or bool(definition)) and si==0 and paragraph_index<5 or bool(sentence_terms&object_terms);process_overlap=process_signal(sentence,lang) if process_intent else 0
      if definition and si==0:topic_hits=max(topic_hits,needed)
-     if needed and topic_hits<needed and not scoped_process_step:continue
-     if not process_intent and not diagram and object_terms and (not direct_topic or (lang=='en' and not definition and not grounding_terms(' '.join(words[:6]),lang)&object_terms)):continue
-     if lang=='en' and not human and not definition and not process_intent and unsupported_qualifier(sentence,topic,sources):continue
+     if needed and topic_hits<needed and not (scoped_process_step or stellar_travel):continue
+     if not process_intent and not diagram and not stellar_travel and object_terms and (not direct_topic or (lang=='en' and not definition and not grounding_terms(' '.join(words[:6]),lang)&object_terms)):continue
+     if lang=='en' and not human and not definition and not process_intent and not stellar_travel and unsupported_qualifier(sentence,topic,sources):continue
      if process_intent and not definition and not scoped_process_step and (not process_overlap or not direct_topic or not visual_actions(sentence)):continue
      if process_intent and not (visual_actions(sentence)-{'production'}) and not (si==0 and source_position<4 and process_definition(sentence)):continue
      score=((5 if process_intent else 30)/(1+paragraph_index) if definition else 0)+(8*process_overlap if definition and process_intent else 0)+topic_hits*4+len(sentence_terms&object_terms)*3+process_overlap*2+min(len(words),15)/15-.25*max(0,len(words)-15)+(3 if paragraph_index<2 and not process_intent else 0)+(4 if si==0 and not process_intent else 0)+(8 if si==0 and paragraph_index==0 and not process_intent else 0)
      score+=12*len(scope_hits)
+     if causal_scope and has_causal_evidence(sentence,causal_scope,lang):score+=30
      if human:
       profile_terms=r'profile|account|username|logo|обліков\w* запис|уч[её]тн\w* запис|профил|профіл|логотип|profil\w*|konto'
       if not biography_signal(sentence) and re.search(profile_terms,sentence,re.I) and not re.search(profile_terms,topic,re.I):continue
@@ -946,9 +1045,10 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    expanded=expand_source_blocks(ordered(slots),max_beats)
    if not expanded:return False
    if process_intent:expanded=order_process_slots(expanded)
-   return narration_digest(lang,expanded) not in excluded_narrations
-  if definition or scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
-   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening else None,natural=bool(definition),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations else None,distinct_diagrams=distinct_diagrams)
+   return narration_digest(lang,expanded) not in excluded_narrations and (
+    not (stellar_travel or causal_scope) or script_covers_identifier_scope(sources,topic,lang,expanded))
+  if definition or scope or stellar_travel or causal_scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
+   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening and not stellar_travel else None,natural=bool(definition or stellar_travel or causal_scope),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations or stellar_travel or causal_scope else None,distinct_diagrams=distinct_diagrams)
   return ordered(chosen)
 def source_cache_key(topic,lang):
  version='v16' if re.match(r'^\s*(?:как|як)\s',topic,re.I) else 'v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
@@ -1093,9 +1193,43 @@ def occupational_research(topic,lang,duration):
  return [source]
 
 def load_sources(topic,lang,duration=None):
+ if stellar_travel_question(topic):
+  return stellar_travel_sources(topic,lang,duration)
  occupation=occupational_research(topic,lang,duration)
  if occupation:return occupation
+ query=causal_question_query(topic)
+ if query and not re.search(r'\b(?:no|not|never|cannot|nie|nigdy|не|нет|немає|ніколи|никогда)\b',query,re.I):
+  required=grounding_terms(query,lang)
+  if required:
+   candidates=load_wikipedia_sources(query,lang,duration)
+   if candidates:
+    primary=candidates[0]
+    if primary.get('revision_id') and required<=grounding_terms(primary['title'],lang) and any(
+        has_causal_evidence(paragraph,required,lang) for paragraph in primary['text'].splitlines()):
+     scoped={**primary,'question_topic':primary['title'],'causal_question_terms':sorted(required)}
+     if not duration or plan_script([scoped],topic,lang,duration):return [scoped]
  return load_wikipedia_sources(topic,lang,duration)
+
+def stellar_travel_sources(topic,lang,duration):
+ # Use the verified native article when possible and its corresponding
+ # English edition when the local translation model can provide more evidence.
+ canonical={'en':'Interstellar travel','pl':'Podróże międzygwiezdne','ru':'Межзвёздный полёт','uk':'Міжзоряний політ'}[lang]
+ native=load_wikipedia_sources(canonical,lang)
+ def check(article):
+  if not article.get('revision_id'):return []
+  source={**article,'stellar_travel_question':True,'question_topic':canonical}
+  if not duration or plan_script([source],topic,lang,duration):return [source]
+  return []
+ if native and source_title_key(native[0].get('visual_title') or '')=='interstellar travel':
+  verified=check(native[0])
+  if verified:return verified
+ from source_translation import configured_for
+ if configured_for(lang):
+  reference={'title':'Interstellar travel','url':'https://en.wikipedia.org/wiki/Interstellar_travel'}
+  for article in translated_article(reference,lang,'travel to nearby stars'):
+   verified=check(article)
+   if verified:return verified
+ return []
 
 def alternate_process_sources(topic,lang,duration,primary):
  # For a broad material or product request, a separately cited production
@@ -1208,6 +1342,11 @@ def identifier_scope(sources,topic,lang):
  return identifier_scope_terms(scope,lang)-identifier_scope_terms(identifier,lang)
 
 def script_covers_identifier_scope(sources,topic,lang,slots):
+ if sources and sources[0].get('stellar_travel_question'):
+  return set().union(*(stellar_travel_evidence(slot['text']) for slot in slots))=={'distance','obstacle'}
+ if sources and sources[0].get('causal_question_terms'):
+  required=set(sources[0]['causal_question_terms'])
+  return any(has_causal_evidence(slot['text'],required,lang) for slot in slots)
  if formation_request(sources,topic):
   return any(formation_explanation(slot['text']) for slot in slots) and not any(formation_off_topic(slot['text']) for slot in slots)
  return identifier_scope(sources,topic,lang)<=identifier_scope_terms(' '.join(slot['text'] for slot in slots),lang)
@@ -1222,6 +1361,7 @@ def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=(
    if duration*710<=predicted<=duration*1150:candidates.append((abs(predicted-duration*950),plan))
   return min(candidates,key=lambda item:item[0])[1] if candidates else []
  identifier=sources[0].get('scoped_identifier','') if sources else ''
+ if sources and sources[0].get('question_topic'):topic=sources[0]['question_topic']
  if sources and not sources[0].get('strict_translated_scope') and source_match_rank(topic,sources[0])==1:
   topic=sources[0]['title']
  process_intent=manufacturing_intent(topic)
@@ -1241,13 +1381,15 @@ def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=(
     if process_intent:expanded=order_process_slots(expanded)
     if expanded and script_covers_identifier_scope(sources,topic,lang,expanded) and (
         not excluded_narrations or narration_digest(lang,expanded) not in excluded_narrations):
+     if sources[0].get('question_topic'):
+      for slot in expanded:slot['resolved_topic']=sources[0]['question_topic']
      spoken=selected_voice_request(lang,' '.join(slot['text'] for slot in expanded))['input']['text']
      predicted=natural_duration_ms(spoken,lang)
      plans.append((abs(predicted-duration*950),abs(count-preferred),-sum(slot.get('score',0) for slot in expanded),expanded))
    elif script_covers_identifier_scope(sources,topic,lang,slots) and (
        not excluded_narrations or narration_digest(lang,slots) not in excluded_narrations):return slots
  if plans:return min(plans,key=lambda row:row[:3])[3]
- if sources and not process_intent and not identifier and not sources[0].get('strict_translated_scope') and not formation_request(sources,topic):
+ if sources and not process_intent and not identifier and not sources[0].get('question_topic') and not sources[0].get('strict_translated_scope') and not formation_request(sources,topic):
   canonical=sources[0]['title']
   if canonical.casefold()!=topic.casefold():
    slots=plan_script(sources,canonical,lang,duration,max_beats=max_beats,excluded_narrations=excluded_narrations)
@@ -1857,6 +1999,7 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
  from storyboard import query_plan
  scene_queries=query_plan(slots)
  if scene_queries:queries=list(dict.fromkeys(queries[:8 if volcanic_subject(profile) else 2]+scene_queries))[:48]
+ stellar_queries=stellar_travel_queries(slots)
  commons_limit=3
  if slots and slots[0].get('occupation_scene'):commons_limit=8
  elif scene_queries:commons_limit=48
@@ -1876,6 +2019,7 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   variants=[topic+' '+term for term in ('closeup','in nature','photography')]
   queries=list(dict.fromkeys(queries+[topic+' intitle:"'+topic+'"']+variants))[:commons_limit]
  if not queries:queries=list(dict.fromkeys([slot.get('visual_title') for slot in slots if slot.get('visual_title')]+[topic]+aliases))[:3]
+ if stellar_queries:queries=stellar_queries[:12];commons_limit=12
  catalog_queries=list(dict.fromkeys(name for slot in slots for name in sorted(scene_astronomical_identifiers(slot))))
  periods=set().union(*(artifact_scene_centuries(slot) for slot in slots))
  dated_queries=[]
@@ -2043,6 +2187,14 @@ def depicted_process_equipment(photo,slot):
 def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
+ if slot.get('stellar_scene'):
+  return 20 if stellar_scene_photo(p,slot['stellar_scene']) else -1
+ if slot.get('causal_question') and slot.get('entity_profile',{}).get('kind')=='concept':
+  # A brand in a file title can match a phenomenon's name by spelling.
+  # Exclude consumer packaging unless the definition concerns that product.
+  product=r'\b(?:detergent|laundry pods?|brand packaging|product packaging|product label)\b'
+  metadata=p.get('depiction','')+' '+p.get('alt','')+' '+' '.join(semantic_categories(p))
+  if re.search(product,metadata,re.I) and not re.search(product,slot['entity_profile'].get('visual_description',''),re.I):return -1
  if slot.get('operation'):
   from operational_examples import photo_score as operation_score
   return operation_score(p,slot['operation'])
@@ -2199,6 +2351,15 @@ def release_pixel_verifier():
  trim=getattr(CDLL(None),'malloc_trim',None)
  if trim is not None:trim(0)
 def pixel_check(raw,topic,slot,candidate=None):
+ if slot.get('stellar_scene'):
+  scene=slot['stellar_scene']
+  if scene['kind'] in {'star field','star observation'}:
+   return get_pixel_verifier().check(raw,'a telescope observation of stars in the night sky',set(),'',[],topic,
+    extra_positives=['A telescope photograph of bright stars as point sources on a dark background.','An astronomical survey image of a star field.'],
+    extra_negatives=['A telescope or an observatory building photographed from the ground.','A chart, labelled map, simulated planet or computer illustration.'])
+  return get_pixel_verifier().check(raw,'a documentary photograph of a real spacecraft under assembly or test',set(),'',[],topic,
+   extra_positives=['A photograph of a space probe being inspected by technicians.','A real spacecraft with its electronics and antenna in a laboratory clean room.'],
+   extra_negatives=['A spacecraft concept illustration, miniature, or museum replica.','An empty laboratory or a scientist with no spacecraft visible.'])
  if slot.get('operation'):
   from operational_examples import PHOTO_RULES
   action=PHOTO_RULES[slot['operation']][2]
@@ -2314,6 +2475,7 @@ def photo_audit_context(topic,slot):
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
  if slot.get('hosting_photo'):context['hosting_photo']=True
  if slot.get('operation'):context['operation']=slot['operation']
+ if slot.get('stellar_scene'):context['stellar_scene']=slot['stellar_scene']
  if slot.get('general_process_material'):context['process_material']=slot['general_process_material']
  return hashlib.sha256(json.dumps(context,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 
@@ -2947,6 +3109,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   if insect_subject(slot['entity_profile']):slot['insect_features']=insect_scene_features(slot['text'])
   if volcanic_subject(slot['entity_profile']):slot['volcanic_features']=volcanic_scene_features(slot['text'])
   source=sources[slot['source_index']]
+  if sources[0].get('stellar_travel_question'):slot['stellar_scene']=stellar_travel_scene(slot,source)
+  if sources[0].get('causal_question_terms'):slot['causal_question']=True
   slot['previous_scene_key']=(slot['text'],source['url'],source.get('revision_url'))
   if sources[0].get('english_search_topic'):slot['english_search_topic']=sources[0]['english_search_topic']
   slot['visual_title']=source.get('visual_title') or (source['title'] if lang=='en' else '')
@@ -3063,6 +3227,14 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
      if slot.get('operation'):
       from operational_examples import LABELS
       credit={**p,'context_label':LABELS[lang]}
+     if slot.get('stellar_scene'):
+      kind=slot['stellar_scene']['kind']
+      label=OBSERVATION_LABELS[lang] if kind in {'star observation','star field'} else {
+       'en':'Example · spacecraft hardware','pl':'Przykład · sprzęt kosmiczny',
+       'ru':'Пример · космический аппарат','uk':'Приклад · космічний апарат',
+      }[lang]
+      credit={**p,'context_label':label}
+      pixel_audit['stellar_scene']=slot['stellar_scene']
      make_card(raw,slot['text'],final,credit)
     except ImageServiceError:
      shutil.rmtree(folder,ignore_errors=True);raise
