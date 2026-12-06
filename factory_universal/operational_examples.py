@@ -124,4 +124,14 @@ def photo_matches(candidate, operation):
     caption = candidate.get("alt", "").removeprefix(title).strip()[:300]
     metadata = title + " " + caption
     rejected = r"\b(?:logo|barcode generator|demonstration board|exhibition stand|parking|diesel pump|train station|bus|prototype|museum|stock photo agency)\b"
+    if operation == "checkout" and re.search(r"\b(?:weighing|scale)\b", title, re.I):
+        return False
     return bool(re.search(PHOTO_RULES[operation][1], metadata, re.I) and not re.search(rejected, metadata, re.I))
+
+
+def photo_score(candidate, operation):
+    if not photo_matches(candidate, operation):
+        return -1
+    title = candidate.get("depiction", "")
+    direct_scan = operation == "scan" and re.search(r"\bscann\w*\b", title, re.I) and re.search(r"\bbar[ -]?codes?\b", title, re.I)
+    return 21 if direct_scan else 20

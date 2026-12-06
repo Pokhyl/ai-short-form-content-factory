@@ -931,6 +931,12 @@ def check():
   _,ranked=app.rank_storyboard_photos(orientations,[body,body],[0,0],'Example')
  assert ranked==[[2,1,0],[2,1,0]]
  assert [r['id'] for r in app.allocate_photos(orientations,[body],'Example',edges=ranked)]==['stronger','portrait']
+ from operational_examples import photo_score as operation_score
+ scan={'provider':'commons','depiction':'File:Scanning the barcode on the box.jpg'}
+ overview={'provider':'commons','depiction':'File:Store self-checkout.jpg'}
+ scale={'provider':'commons','depiction':'File:Inspected scale.jpg','alt':'A scale at checkout.'}
+ assert operation_score(scan,'scan')>operation_score(overview,'scan')>=0
+ assert operation_score(scale,'checkout')<0
 
 
  # Wikipedia often links a name only at its first mention. Unambiguous aliases

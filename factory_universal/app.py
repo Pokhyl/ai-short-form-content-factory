@@ -2044,8 +2044,8 @@ def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
  if slot.get('operation'):
-  from operational_examples import photo_matches
-  return 20 if photo_matches(p,slot['operation']) else -1
+  from operational_examples import photo_score as operation_score
+  return operation_score(p,slot['operation'])
  if hosting_photo_context(p,slot):return 0
  operation_metadata=p.get('depiction','')+' '+p.get('alt','')[:950]
  if any(not re.search(CONTINUOUS_PROCESS[name][1],operation_metadata,re.I) for name in continuous_process(slot)):return -1
