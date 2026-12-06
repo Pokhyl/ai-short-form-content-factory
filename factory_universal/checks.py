@@ -922,6 +922,15 @@ def check():
   assert scoring.call_count==2*len(fixtures)
  assert app.allocate_photos(fixtures,[body],'Example',6,scene_slots=expanded,edges=edges)==assigned
  assert len(options[0])==1 and len(options[2])==2
+ orientations=[{'id':'landscape','width':1600,'height':1000},
+               {'id':'portrait','width':1000,'height':1500},
+               {'id':'stronger','width':1600,'height':1000},
+               {'id':'wrong subject','width':800,'height':1200}]
+ scores={'landscape':20,'portrait':20,'stronger':21,'wrong subject':-1}
+ with patch.object(app,'photo_score',side_effect=lambda photo,slot,topic:scores[photo['id']]):
+  _,ranked=app.rank_storyboard_photos(orientations,[body,body],[0,0],'Example')
+ assert ranked==[[2,1,0],[2,1,0]]
+ assert [r['id'] for r in app.allocate_photos(orientations,[body],'Example',edges=ranked)]==['stronger','portrait']
 
 
  # Wikipedia often links a name only at its first mention. Unambiguous aliases

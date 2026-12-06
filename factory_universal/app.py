@@ -2327,10 +2327,14 @@ def allocate_photos(candidates,slots,topic,shot_count=None,scene_slots=None,edge
    edges.append([index for score,index in sorted(scored,key=lambda entry:-entry[0]) if score>=0])
  owner={}
  def assign(scene,seen):
+  # Take an available match before displacing an earlier scene's best photo.
+  for candidate in edges[scene]:
+   if candidate not in seen and candidate not in owner:
+    owner[candidate]=scene;return True
   for candidate in edges[scene]:
    if candidate in seen:continue
    seen.add(candidate)
-   if candidate not in owner or assign(owner[candidate],seen):owner[candidate]=scene;return True
+   if assign(owner[candidate],seen):owner[candidate]=scene;return True
   return False
  for scene in sorted(range(len(edges)),key=lambda index:len(edges[index])):
   if not assign(scene,set()) and not allow_partial:
@@ -2342,6 +2346,12 @@ def allocate_photos(candidates,slots,topic,shot_count=None,scene_slots=None,edge
 
 def rank_storyboard_photos(candidates,scene_slots,beat_for_shot,topic):
  # The same caption and target often span several shots. Score each pair once.
+ def portrait_priority(candidate):
+  width,height=candidate.get('width') or 0,candidate.get('height') or 0
+  # Rank portrait subjects by the area they can occupy without a crop.
+  return min(width*1400/(height*1040),height*1040/(width*1400)) if 0<width<height else 0
+ portraits=[portrait_priority(candidate) for candidate in candidates]
+ def order(index,score):return (-score,-portraits[index],index)
  scores={};shot_options=[];edges=[]
  for slot,beat in zip(scene_slots,beat_for_shot):
   choices=[slot]
@@ -2352,12 +2362,12 @@ def rank_storyboard_photos(candidates,scene_slots,beat_for_shot,topic):
    key=(beat,(choice.get('visual_target') or {}).get('id'))
    if key not in scores:
     scored={index:score for index,candidate in enumerate(candidates) if (score:=photo_score(candidate,choice,topic))>=0}
-    scores[key]=(scored,sorted(scored,key=scored.get,reverse=True))
+    scores[key]=(scored,sorted(scored,key=lambda index:order(index,scored[index])))
    scored,ranked=scores[key]
    options.append((choice,ranked))
    for index,score in scored.items():eligible[index]=max(score,eligible.get(index,-1))
   shot_options.append(options)
-  edges.append(sorted(eligible,key=lambda index:(-eligible[index],index)))
+  edges.append(sorted(eligible,key=lambda index:order(index,eligible[index])))
  return shot_options,edges
 
 def font(size,bold=False):
