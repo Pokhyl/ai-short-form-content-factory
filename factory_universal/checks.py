@@ -30,6 +30,8 @@ def check():
  assert not app.stellar_scene_photo(sky,{'kind':'spacecraft context','names':[]})
  pods={'depiction':'File:Detergent pod.jpg','alt':'A Tide laundry pod.','categories':['Category:Laundry detergents']}
  assert app.photo_score(pods,{'causal_question':True,'entity_profile':{'kind':'concept','visual_description':'rise and fall of sea levels'}},'Tide')<0
+ pods={'depiction':'File:Spring Meadow Tide pod.jpg','alt':'A Spring Meadow Tide Pod.','categories':['Category:Detergent pods','Category:Tide (brand)']}
+ assert app.photo_score(pods,{'causal_question':True},'Tide')<0
  assert app.stellar_travel_support('Зіткнення з міжзоряним пилом може завдати шкоди кораблю.')
  unresolved={'title':'Interstellar travel','question_topic':'Міжзоряний політ','text':'','stellar_travel_question':True}
  assert app.plan_script([unresolved],original,'uk',45)==[]

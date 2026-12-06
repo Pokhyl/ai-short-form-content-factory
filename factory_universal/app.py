@@ -2189,12 +2189,13 @@ def photo_score(p,slot,topic):
  if not photographic_metadata(p,painting_scene):return -1
  if slot.get('stellar_scene'):
   return 20 if stellar_scene_photo(p,slot['stellar_scene']) else -1
- if slot.get('causal_question') and slot.get('entity_profile',{}).get('kind')=='concept':
+ if slot.get('causal_question'):
   # A brand in a file title can match a phenomenon's name by spelling.
   # Exclude consumer packaging unless the definition concerns that product.
-  product=r'\b(?:detergent|laundry pods?|brand packaging|product packaging|product label)\b'
+  product=r'\b(?:detergents?|laundry pods?|brand packaging|product packaging|product labels?)\b'
   metadata=p.get('depiction','')+' '+p.get('alt','')+' '+' '.join(semantic_categories(p))
-  if re.search(product,metadata,re.I) and not re.search(product,slot['entity_profile'].get('visual_description',''),re.I):return -1
+  subject=' '.join((topic,slot.get('text',''),slot.get('entity_profile',{}).get('visual_description','')))
+  if re.search(product,metadata,re.I) and not re.search(product,subject,re.I):return -1
  if slot.get('operation'):
   from operational_examples import photo_score as operation_score
   return operation_score(p,slot['operation'])
@@ -3110,7 +3111,7 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   if volcanic_subject(slot['entity_profile']):slot['volcanic_features']=volcanic_scene_features(slot['text'])
   source=sources[slot['source_index']]
   if sources[0].get('stellar_travel_question'):slot['stellar_scene']=stellar_travel_scene(slot,source)
-  if sources[0].get('causal_question_terms'):slot['causal_question']=True
+  if causal_question_body(topic):slot['causal_question']=True
   slot['previous_scene_key']=(slot['text'],source['url'],source.get('revision_url'))
   if sources[0].get('english_search_topic'):slot['english_search_topic']=sources[0]['english_search_topic']
   slot['visual_title']=source.get('visual_title') or (source['title'] if lang=='en' else '')
