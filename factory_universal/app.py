@@ -752,12 +752,12 @@ def shorter_occupation_intro(text):
  return clause+'.' if not re.search(r'\b(?:only|must|never|not|no|except|unless)\b',clause,re.I) else text
 
 def formation_request(sources,topic):
- return bool(sources and compact_object(sources[0].get('entity_profile',{})) and
+ return bool(sources and (compact_object(sources[0].get('entity_profile',{})) or black_hole_subject(sources[0].get('entity_profile',{}))) and
    re.search(r'\b(?:how .*\b(?:form\w*|born)|jak .*\b(?:powst\w*|rodz\w*)|(?:как|як)\s+(?:образ\w*|форм\w*|возник\w*|виник\w*|утвор\w*|народжу\w*))\b',topic,re.I))
 
 def formation_explanation(text):
  causal=r'\b(?:collaps\w*|supernov\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|zapad\w*|supernow\w*)\b'
- result=r'\b(?:born|leaving behind|formed|виника\w*|возника\w*|залишаючи|оставляя|форму\w*|powst\w*)\b'
+ result=r'\b(?:born|leaving behind|formed|виника\w*|возника\w*|залишаючи|оставляя|форму\w*|утвор\w*|образу\w*|powst\w*)\b'
  unrelated=r'\b(?:prevents?|pressure support|theor\w*|thought|припущен\w*|запобіг\w*|предотвращ\w*)\b'
  return bool(re.search(causal,text,re.I) and re.search(result,text,re.I) and not re.search(unrelated,text,re.I))
 
@@ -858,6 +858,7 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
   from schematics import apply_pronunciation,cited_pronunciation,concise_workflow_variants,diagram_views,explicit_hosting_subject,relation,workflow_profile
   target_ms=(duration_s if duration_s is not None else count*5)*1000
   formation=formation_request(sources,topic)
+  black_hole_formation=formation and black_hole_subject(sources[0].get('entity_profile',{}))
   stellar_travel=bool(sources and sources[0].get('stellar_travel_question'))
   causal_scope=set(sources[0].get('causal_question_terms',())) if sources else set()
   object_terms=grounding_terms(sources[0]['title'] if formation else topic,lang)
@@ -972,7 +973,10 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      if stellar_travel and (
          not (stellar_travel_evidence(sentence) or stellar_travel_support(sentence))
          or re.search(r'[⁇�]|\b(?:hypothetical|гіпотетич\w*|гипотетич\w*|hipotetycz\w*)\b',sentence,re.I)):continue
-     if formation and not re.search(r'\b(?:collaps\w*|supernov\w*|newly formed|dens\w*|radius|rotat\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|народж\w*|густин\w*|плотност\w*|радіус\w*|радиус\w*|supernow\w*|zapad\w*|gęstoś\w*)\b',sentence,re.I):continue
+     if black_hole_formation:
+      if not re.search(r'\b(?:collaps\w*|supernov\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|supernow\w*|zapad\w*|nuclear fuel|термоядер\w* палив\w*|ядерн\w* топлив\w*|accretion disc|accretion disk|акрецій\w* диск\w*|аккрецион\w* диск\w*|event horizon|горизонт\w* подій|горизонт\w* событи\w*|horyzont\w* zdarzeń)\b',sentence,re.I):continue
+      if re.search(r'\b(?:by then|до того ча[сс]у|к тому времени|вперше|впервые|primordial|первинн\w*|первичн\w*|початкові моменти|initial moments|quantum|квант\w*|[12]\d{3}\s+(?:році|году))\b|[≤≥=√]',sentence,re.I):continue
+     elif formation and not re.search(r'\b(?:collaps\w*|supernov\w*|newly formed|dens\w*|radius|rotat\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|народж\w*|густин\w*|плотност\w*|радіус\w*|радиус\w*|supernow\w*|zapad\w*|gęstoś\w*)\b',sentence,re.I):continue
      if formation and (formation_off_topic(sentence) or re.search(r'\b(?:вони|they)\b|[ρ=]',sentence,re.I)):continue
      if formation and '☉' in sentence:
       if not re.search(r'\d+\s*[-–]\s*\d+\s*M\s*_?☉',sentence):continue
@@ -1714,6 +1718,18 @@ def scene_astronomical_identifiers(slot):
 def compact_object(profile):
  return profile.get('kind')=='concept' and bool(re.fullmatch(r'neutron star|pulsar|magnetar',profile.get('name',''),re.I))
 
+def black_hole_subject(profile):
+ return profile.get('kind')=='concept' and profile.get('name','').casefold()=='black hole'
+
+def black_hole_observation(candidate):
+ if not institutional_astronomical_photo(candidate):return False
+ title=candidate.get('depiction','')
+ details=candidate.get('alt','').removeprefix(title).strip()
+ context=title+' '+details[:1100]
+ if re.search(r'\b(?:artist|visuali[sz]\w*|simulat\w*|animation|illustrat\w*|render\w*|diagram|sonification|installation|composite of different objects|concept)\b',title+' '+sentences(details)[0],re.I):return False
+ return bool(re.search(r'\bblack holes?\b',context,re.I) and re.search(
+  r'\b(?:X[ -]ray|infrared|optical|radio|Event Horizon Telescope|Chandra|Hubble|ALMA|observations?)\b',context,re.I))
+
 def compact_object_observation(candidate,slot):
  # The detector image can show a point source and its surroundings. Identify
  # the object from the observatory description, not from its shape in pixels.
@@ -1984,6 +2000,9 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   if compact_object(profile):
    queries=[profile['name']+' supernova remnant Chandra',profile['name']+' X-ray image Chandra',
             profile['name']+' X-ray observatory image',*queries]
+  if black_hole_subject(profile):
+   queries=['black hole Chandra X-ray image','black hole Hubble observation',
+            'black hole Event Horizon Telescope image','black hole X-ray binary observation',*queries]
  if slots and slots[0].get('occupation_scene'):
   operations=list(dict.fromkeys(action for slot in slots for action in occupational_actions(slot['text'])))
   queries=[topic+' '+OCCUPATIONAL_ACTIONS[action][1] for action in operations]+[topic+' at work',*queries]
@@ -2059,7 +2078,7 @@ def photo_origin(p):
  if p.get('provider')!='commons':return (p.get('provider'),p.get('id'))
  title=re.sub(r'^File:','',p.get('depiction') or '',flags=re.I)
  title=re.sub(r'\.[a-z0-9]{2,5}$','',title,flags=re.I)
- title=re.sub(r'\b(?:edit(?:ed)?|cropped|crop|retouched|restored|enhanced|version|derivative)\b',' ',title,flags=re.I)
+ title=re.sub(r'\b(?:edit(?:ed)?|cropped|crop|retouched|restored|enhanced|version|derivative|(?:max|high)[ -]+res(?:olution)?)\b',' ',title,flags=re.I)
  return ('commons-original',re.sub(r'[\W_]+','',title.casefold())) if title else ('commons',p.get('id'))
 
 
@@ -2169,7 +2188,7 @@ def visual_competitors(topic,candidates):
  return ['A photograph of a '+phrase+'.' for phrase,count in sorted(counts.items(),key=lambda item:(-item[1],item[0])) if count>=3][:2]
 def institutional_astronomical_photo(candidate):
  text=candidate.get('creator','')+' '+candidate.get('alt','')
- return candidate.get('provider')=='commons' and bool(re.search(r'\b(?:NASA|ESA|JPL|Hubble|STScI|ESO|USGS|NOIRLab|NAOJ|JAXA|ISRO|CNSA)\b',text,re.I)) and not re.search(r'\b(?:astronaut|cosmonaut|spacesuit|space suit|simulation|simulated|concept|analogue|analog|rendering)\b',candidate.get('alt',''),re.I)
+ return candidate.get('provider')=='commons' and bool(re.search(r'\b(?:NASA|ESA|JPL|Hubble|STScI|ESO|USGS|NOIRLab|NAOJ|JAXA|ISRO|CNSA|Event Horizon Telescope Collaboration)\b',text,re.I)) and not re.search(r'\b(?:astronaut|cosmonaut|spacesuit|space suit|simulation|simulated|concept|analogue|analog|rendering)\b',candidate.get('alt',''),re.I)
 
 def depicted_process_equipment(photo,slot):
  if not slot.get('process_equipment_descriptions'):return ''
@@ -2271,6 +2290,7 @@ def photo_score(p,slot,topic):
   from storyboard import target_score
   return target_score(p,slot,sys.modules[__name__])
  if compact_object(profile):return 18 if compact_object_observation(p,slot) else -1
+ if black_hole_subject(profile):return 18 if black_hole_observation(p) else -1
  if named_place_subject(profile):
   if not place_identity(p,profile):return -1
   detail=slot.get('place_detail_query')
@@ -2402,6 +2422,10 @@ def pixel_check(raw,topic,slot,candidate=None):
   audit['identity_verification']=identity;return audit
  if slot.get('source_driven'):
   profile=slot.get('entity_profile',{})
+  if candidate and black_hole_subject(profile) and black_hole_observation(candidate):
+   return get_pixel_verifier().check(raw,'a telescope observation of a black hole and its astronomical surroundings',set(),'',[],topic,
+     extra_positives=['An astronomical image of luminous matter surrounding a black hole.','A telescope image of a galaxy or an X-ray source containing a black hole.'],
+     extra_negatives=['A computer simulation of a black hole.','A labelled graph, diagram or photographic view of a telescope instrument.'])
   if candidate and compact_object_observation(candidate,slot):
    return get_pixel_verifier().check(raw,'an astronomical telescope observation of a compact stellar object and its surroundings',set(),'',[],topic,
      extra_positives=['An X-ray telescope image of a glowing supernova remnant or pulsar nebula.','A telescope photograph of a point source amid bright interstellar gas.'],
@@ -3230,7 +3254,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
      source_fingerprint=fingerprint(raw)
      if any(duplicate(source_fingerprint,previous)['duplicate'] for previous in fingerprints):raise ValueError('Repeated source photograph after crop or resize')
      is_context=hosting_photo_context(p,slot)
-     is_observation=not is_context and compact_object_observation(p,slot)
+     is_observation=not is_context and (
+      compact_object_observation(p,slot) or black_hole_subject(slot['entity_profile']) and black_hole_observation(p))
      if is_context:
       pixel_audit['scope']='Illustrative server infrastructure; no relationship to the named provider is claimed'
      if is_observation:
