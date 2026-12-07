@@ -5,6 +5,8 @@ def check():
  black_hole=[{'entity_profile':{'kind':'concept','name':'black hole'}}]
  assert app.formation_request(black_hole,'как образуется черная дыра')
  assert app.formation_explanation('Чорні діри утворюються після колапсу масивних зір.')
+ assert app.black_hole_formation_fact('Гравітаційний колапс починається, коли внутрішній тиск падає.')
+ assert not app.black_hole_formation_fact('Спостерігач не відчув би змін, перетинаючи горизонт подій.')
  observation={'provider':'commons','creator':'NASA/Chandra','depiction':'File:Black hole observed by Chandra.jpg',
               'alt':'X-ray observation of the material surrounding a black hole.'}
  assert app.black_hole_observation(observation)

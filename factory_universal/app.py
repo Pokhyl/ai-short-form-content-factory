@@ -764,6 +764,14 @@ def formation_explanation(text):
 def formation_off_topic(text):
  return bool(re.search(r'\b(?:mergers?|kilonov\w*|gravitational waves|кілонов\w*|злиття|слияние|zderzeni\w*|annihilat\w*|анігілю\w*|аннигил\w*)\b',text,re.I))
 
+def collapse_mechanism(text):
+ return bool(re.search(r'\b(?:nuclear fuel|internal pressure|ядерн\w* палив\w*|термоядер\w* палив\w*|внутрішн\w* тиск\w*|ядерн\w* топлив\w*|внутренн\w* давлен\w*|paliw\w* jądrow\w*|ciśnieni\w* wewnętrzn\w*)\b',text,re.I))
+
+def black_hole_formation_fact(text):
+ if re.search(r'\b(?:by then|до того часу|к тому времени|вперше|впервые|primordial|первинн\w*|первичн\w*|початкові моменти|initial moments|quantum|квант\w*|mistakenly believed|помилково вважав|ошибочно полагал|gravitational lensing|гравітаційн\w* лінзуван\w*|гравитацион\w* линзирован\w*|[12]\d{3}\s+(?:році|году))\b|[≤≥=√]',text,re.I):return False
+ return collapse_mechanism(text) or formation_explanation(text) or bool(re.search(
+  r'\b(?:accretion disc|accretion disk|акрецій\w* диск\w*|аккрецион\w* диск\w*)\b',text,re.I))
+
 def causal_question_body(topic):
  match=re.match(r'^\s*(?:why|dlaczego|czemu|почему|отчего|чому)\s+(.+?)\s*[?!.]*\s*$',topic,re.I)
  return match[1] if match else ''
@@ -973,9 +981,9 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      if stellar_travel and (
          not (stellar_travel_evidence(sentence) or stellar_travel_support(sentence))
          or re.search(r'[⁇�]|\b(?:hypothetical|гіпотетич\w*|гипотетич\w*|hipotetycz\w*)\b',sentence,re.I)):continue
+     mechanism=black_hole_formation and collapse_mechanism(sentence)
      if black_hole_formation:
-      if not re.search(r'\b(?:collaps\w*|supernov\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|supernow\w*|zapad\w*|nuclear fuel|термоядер\w* палив\w*|ядерн\w* топлив\w*|accretion disc|accretion disk|акрецій\w* диск\w*|аккрецион\w* диск\w*|event horizon|горизонт\w* подій|горизонт\w* событи\w*|horyzont\w* zdarzeń)\b',sentence,re.I):continue
-      if re.search(r'\b(?:by then|до того ча[сс]у|к тому времени|вперше|впервые|primordial|первинн\w*|первичн\w*|початкові моменти|initial moments|quantum|квант\w*|[12]\d{3}\s+(?:році|году))\b|[≤≥=√]',sentence,re.I):continue
+      if not black_hole_formation_fact(sentence):continue
      elif formation and not re.search(r'\b(?:collaps\w*|supernov\w*|newly formed|dens\w*|radius|rotat\w*|колапс\w*|коллапс\w*|наднов\w*|сверхнов\w*|народж\w*|густин\w*|плотност\w*|радіус\w*|радиус\w*|supernow\w*|zapad\w*|gęstoś\w*)\b',sentence,re.I):continue
      if formation and (formation_off_topic(sentence) or re.search(r'\b(?:вони|they)\b|[ρ=]',sentence,re.I)):continue
      if formation and '☉' in sentence:
@@ -993,11 +1001,11 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
      sentence_terms=grounding_terms(sentence,lang);combined=sentence_terms|title_terms
      topic_hits=len(combined&object_terms);needed=min(2,len(object_terms))
      if object_terms&bottle_words and combined&container_words:topic_hits=max(topic_hits,min(2,len(object_terms)))
-     if focus and not human and not (stellar_travel or diagram or sentence_terms&focus or src.get('strict_translated_scope') and scope_hits):continue
+     if focus and not human and not (mechanism or stellar_travel or diagram or sentence_terms&focus or src.get('strict_translated_scope') and scope_hits):continue
      direct_topic=(human or bool(definition)) and si==0 and paragraph_index<5 or bool(sentence_terms&object_terms);process_overlap=process_signal(sentence,lang) if process_intent else 0
      if definition and si==0:topic_hits=max(topic_hits,needed)
      if needed and topic_hits<needed and not (scoped_process_step or stellar_travel):continue
-     if not process_intent and not diagram and not stellar_travel and object_terms and (not direct_topic or (lang=='en' and not definition and not grounding_terms(' '.join(words[:6]),lang)&object_terms)):continue
+     if not process_intent and not diagram and not mechanism and not stellar_travel and object_terms and (not direct_topic or (lang=='en' and not definition and not grounding_terms(' '.join(words[:6]),lang)&object_terms)):continue
      if lang=='en' and not human and not definition and not process_intent and not stellar_travel and unsupported_qualifier(sentence,topic,sources):continue
      if process_intent and not definition and not scoped_process_step and (not process_overlap or not direct_topic or not visual_actions(sentence)):continue
      if process_intent and not (visual_actions(sentence)-{'production'}) and not (si==0 and source_position<4 and process_definition(sentence)):continue
@@ -1051,10 +1059,12 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
    expanded=expand_source_blocks(ordered(slots),max_beats)
    if not expanded:return False
    if process_intent:expanded=order_process_slots(expanded)
+   if black_hole_formation and (not script_covers_identifier_scope(sources,topic,lang,expanded) or (
+       target_ms>=30000 and not any(collapse_mechanism(slot['text']) for slot in expanded))):return False
    return narration_digest(lang,expanded) not in excluded_narrations and (
     not (stellar_travel or causal_scope) or script_covers_identifier_scope(sources,topic,lang,expanded))
   if definition or scope or stellar_travel or causal_scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
-   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening and not stellar_travel else None,natural=bool(definition or stellar_travel or causal_scope),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations or stellar_travel or causal_scope else None,distinct_diagrams=distinct_diagrams)
+   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening and not stellar_travel else None,natural=bool(definition or stellar_travel or causal_scope),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations or stellar_travel or causal_scope or black_hole_formation else None,distinct_diagrams=distinct_diagrams)
   return ordered(chosen)
 def source_cache_key(topic,lang):
  version='v16' if re.match(r'^\s*(?:как|як)\s',topic,re.I) else 'v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
@@ -1354,6 +1364,7 @@ def script_covers_identifier_scope(sources,topic,lang,slots):
   required=set(sources[0]['causal_question_terms'])
   return any(has_causal_evidence(slot['text'],required,lang) for slot in slots)
  if formation_request(sources,topic):
+  if black_hole_subject(sources[0].get('entity_profile',{})) and not all(black_hole_formation_fact(slot['text']) for slot in slots):return False
   return any(formation_explanation(slot['text']) for slot in slots) and not any(formation_off_topic(slot['text']) for slot in slots)
  return identifier_scope(sources,topic,lang)<=identifier_scope_terms(' '.join(slot['text'] for slot in slots),lang)
 
