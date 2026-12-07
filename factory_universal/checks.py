@@ -1081,6 +1081,10 @@ def check():
   def __exit__(self,*args):pass
   def read(self,limit):return png_bytes
  picture={'url':'https://thumb.wikimedia.org/a.jpg','original_url':'https://upload.wikimedia.org/a.jpg','original_size':len(png_bytes),'original_pixels':4}
+ with patch.object(app,'WIKI_LAST_REQUEST',0),patch.object(app.time,'monotonic',side_effect=[10,10,10.25,11.10]),patch.object(app.time,'sleep') as delay:
+  app.pace_wikimedia_request('commons.wikimedia.org')
+  app.pace_wikimedia_request('upload.wikimedia.org')
+  assert abs(delay.call_args.args[0]-.85)<.0001
  with tempfile.TemporaryDirectory() as folder:
   error=app.urllib.error.HTTPError(picture['url'],503,'temporary',{},None)
   with patch.object(app.urllib.request,'urlopen',side_effect=[error,ImageResponse()]) as opening:
@@ -1095,7 +1099,8 @@ def check():
   rate=app.urllib.error.HTTPError(picture['url'],429,'rate limited',{},None)
   with patch.object(app.urllib.request,'urlopen',side_effect=rate) as opening:
    try:app.download_photo(picture,app.Path(folder)/'rate.png')
-   except app.ImageServiceError as error:assert error.status==429
+   except app.ImageServiceError as error:
+    assert error.status==429 and 'thumb.wikimedia.org' in str(error)
    else:raise AssertionError('429 did not propagate')
    assert opening.call_count==1
 

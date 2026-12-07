@@ -157,13 +157,15 @@ def process_signal(text,lang):
   }
   return len(re.findall(patterns.get(lang,patterns['en']),text or '',re.I|re.UNICODE))+len(re.findall({'en':r'\b(?:mix\w*|separat\w*|clean\w*|wash\w*|grind\w*|crush\w*|cook\w*|drain\w*|dry\w*|dri\w*|filter\w*|remov\w*|layer\w*|laid|add\w*|pour\w*|roll\w*|cut\w*|assembl\w*|bake\w*|stir\w*)','pl':r'\b(?:miesza\w*|rozdziel\w*|oczyszcz\w*|sus\w*|pras\w*|miel\w*|dodaj\w*|walc\w*|filtrow\w*)','ru':r'\b(?:смеш\w*|раздел\w*|очищ\w*|измельч\w*|дроб\w*|суш\w*|пресс\w*|фильтр\w*|добавля\w*|удаля\w*)','uk':r'\b(?:зміш\w*|розділ\w*|очищ\w*|подрібн\w*|прес\w*|суш\w*|фільтр\w*|дода\w*|видаля\w*)'}.get(lang,r'(?!)'),text or '',re.I|re.UNICODE))
 WIKI_LAST_REQUEST=0.0
-def http_json(url,headers=None,timeout=20):
+def pace_wikimedia_request(host):
  global WIKI_LAST_REQUEST
- host=(urllib.parse.urlparse(url).hostname or '').lower()
- if host.endswith('.wikipedia.org') or host=='commons.wikimedia.org':
+ if host.endswith('.wikipedia.org') or host in {'commons.wikimedia.org','www.wikidata.org','upload.wikimedia.org','thumb.wikimedia.org'}:
   pause=1.1-(time.monotonic()-WIKI_LAST_REQUEST)
   if pause>0:time.sleep(pause)
   WIKI_LAST_REQUEST=time.monotonic()
+
+def http_json(url,headers=None,timeout=20):
+ pace_wikimedia_request((urllib.parse.urlparse(url).hostname or '').lower())
  h={'User-Agent':'UniversalShortFactory/1.0 (https://studio.hodor.com.pl/; educational video research)','Accept':'application/json'};h.update(headers or {})
  with urllib.request.urlopen(urllib.request.Request(url,headers=h),timeout=timeout) as r:return json.loads(r.read(8_000_000).decode('utf-8'))
 class WikiHTML(HTMLParser):
@@ -2590,8 +2592,10 @@ def make_card(raw,caption,dest,credit=None):
   d.text((42,1900),'Text: Wikimedia contributors. Full authors, sources and changes are embedded in MP4 credits.',font=font(15),fill='white')
   Image.alpha_composite(bg.convert('RGBA'),layer).convert('RGB').save(dest,'JPEG',quality=88,optimize=True)
 class ImageServiceError(RuntimeError):
- def __init__(self,status):
-  super().__init__('Image service returned HTTP '+str(status))
+ def __init__(self,status,url=''):
+  host=urllib.parse.urlparse(url or '').hostname
+  description='Image service'+(' ('+host+')' if host else '')+' returned HTTP '+str(status)
+  super().__init__(description)
   self.status=status
 
 IMAGE_SERVICE_RETRIES=0
@@ -2599,6 +2603,7 @@ def download_photo(c,dest):
  def fetch(url):
   parsed=urllib.parse.urlparse(url);host=(parsed.hostname or '').lower()
   if parsed.scheme!='https' or not(host in {'images.pexels.com','pixabay.com'} or host.endswith('.pixabay.com') or host in {'upload.wikimedia.org','thumb.wikimedia.org'}):raise ValueError('photo host not allowed')
+  pace_wikimedia_request(host)
   with urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'UniversalShortFactory/1.0 (https://studio.hodor.com.pl/; educational video research)'}),timeout=25) as response:
    data=response.read(20_000_001);content_type=response.headers.get('Content-Type','').split(';')[0].lower()
   if len(data)>20_000_000 or content_type not in {'image/jpeg','image/png','image/webp'}:raise ValueError('photo payload invalid')
@@ -2612,9 +2617,9 @@ def download_photo(c,dest):
    error.close()
    try:data=fetch(original)
    except urllib.error.HTTPError as second:
-    if second.code in {429,503}:raise ImageServiceError(second.code) from second
+    if second.code in {429,503}:raise ImageServiceError(second.code,second.url) from second
     raise
-  elif error.code in {429,503}:raise ImageServiceError(error.code) from error
+  elif error.code in {429,503}:raise ImageServiceError(error.code,error.url) from error
   else:raise
  Path(dest).write_bytes(data)
  with Image.open(dest) as image:image.verify()
@@ -3044,7 +3049,7 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
      DISCOVERED_PHOTOS[key]=photo;added=True
    return added
   except urllib.error.HTTPError as error:
-   if error.code in {429,503}:raise ImageServiceError(error.code) from error
+   if error.code in {429,503}:raise ImageServiceError(error.code,error.url) from error
   except (OSError,ValueError):pass
   return False
  minimum=max(duration//5,len(slots)*2)
@@ -3074,7 +3079,7 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
    # shots while this beat retains at least two independently verified photos.
    shutil.rmtree(VISUAL/jid,ignore_errors=True)
   except urllib.error.HTTPError as error:
-   if error.code in {429,503}:raise ImageServiceError(error.code) from error
+   if error.code in {429,503}:raise ImageServiceError(error.code,error.url) from error
    raise
  if last_unavailable is not None:raise last_unavailable
  raise ValueError('Bounded scene layout did not complete')

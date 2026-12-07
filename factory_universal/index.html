@@ -10,7 +10,10 @@ function cardHTML(j){
  if(j.status==='ready'&&m.output_license)video+='<p><a href="'+base+'/api/jobs/'+j.id+'/credits" download>Download author and licence credits</a> · '+esc(m.output_license.name)+'</p>';
  var script=m.script?'<details><summary>Script and cited sources</summary><p>'+esc(m.script)+'</p><div class="sources">'+(m.sources||[]).map(function(source){return '<p><a target="_blank" rel="noreferrer" href="'+esc(source.url)+'">'+esc(source.title)+'</a></p>'}).join('')+'</div></details>':'';
  var summary=j.message;
- if(j.status==='failed')summary=j.message.indexOf('research')>=0?'Could not prepare a complete script from the sources.':j.message.indexOf('visual')>=0?'Could not find enough suitable images.':'Video creation failed.';
+ if(j.status==='failed'){
+  if(/\bHTTP 429\b/i.test(j.error||''))summary='The source service temporarily limited requests (HTTP 429). Try again later.';
+  else summary=j.message.indexOf('research')>=0?'Could not prepare a complete script from the sources.':j.message.indexOf('visual')>=0?'Could not find enough suitable images.':'Video creation failed.';
+ }
  var error=j.error?'<details><summary class="error">Error details</summary><p class="error">'+esc(j.error)+'</p></details>':'';
  var review=j.status==='ready'?'<p><span class="pill">Review: '+esc(j.review_status)+'</span> <button class="secondary" data-action="approved" data-id="'+j.id+'">Approve</button> <button class="secondary" data-action="changes_requested" data-id="'+j.id+'">Request changes</button></p>':'';
  if(j.status==='ready'&&m.resolved_entity_id){review+='<p><button class="secondary" data-action="wrong_subject" data-id="'+j.id+'">Wrong subject</button></p>';}
