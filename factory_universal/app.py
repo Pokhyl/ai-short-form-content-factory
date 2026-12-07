@@ -1732,12 +1732,17 @@ def compact_object(profile):
 def black_hole_subject(profile):
  return profile.get('kind')=='concept' and profile.get('name','').casefold()=='black hole'
 
-def black_hole_observation(candidate):
+def black_hole_observation(candidate,stellar=False):
  if not institutional_astronomical_photo(candidate):return False
  title=candidate.get('depiction','')
  details=candidate.get('alt','').removeprefix(title).strip()
  context=title+' '+details[:1100]
  if re.search(r'\b(?:artist|visuali[sz]\w*|simulat\w*|animation|illustrat\w*|render\w*|diagram|sonification|installation|composite of different objects|concept)\b',title+' '+sentences(details)[0],re.I):return False
+ if re.search(r'\b(?:panels?|mosaics?|brightness temperature|\d+ observing (?:days|epochs))\b',context,re.I):return False
+ if stellar:
+  direct=title+' '+' '.join(sentences(details)[:2])
+  if not re.search(r'\b(?:stellar[ -]mass|X[ -]ray binar\w*|binary companion|microquasar|stellar remnant|stellar collapse)\b',direct,re.I):return False
+  if re.search(r'\b(?:supermassive|active galactic nucleus|galactic nuclei|intermediate[ -]mass)\b',direct,re.I):return False
  return bool(re.search(r'\bblack holes?\b',context,re.I) and re.search(
   r'\b(?:X[ -]ray|infrared|optical|radio|Event Horizon Telescope|Chandra|Hubble|ALMA|observations?)\b',context,re.I))
 
@@ -2014,6 +2019,9 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   if black_hole_subject(profile):
    queries=['black hole Chandra X-ray image','black hole Hubble observation',
             'black hole Event Horizon Telescope image','black hole X-ray binary observation',*queries]
+   if any(slot.get('stellar_black_hole') for slot in slots):
+    queries=['stellar-mass black hole Chandra image','black hole X-ray binary Chandra',
+             'stellar remnant black hole telescope observation',*queries]
  if slots and slots[0].get('occupation_scene'):
   operations=list(dict.fromkeys(action for slot in slots for action in occupational_actions(slot['text'])))
   queries=[topic+' '+OCCUPATIONAL_ACTIONS[action][1] for action in operations]+[topic+' at work',*queries]
@@ -2301,7 +2309,7 @@ def photo_score(p,slot,topic):
   from storyboard import target_score
   return target_score(p,slot,sys.modules[__name__])
  if compact_object(profile):return 18 if compact_object_observation(p,slot) else -1
- if black_hole_subject(profile):return 18 if black_hole_observation(p) else -1
+ if black_hole_subject(profile):return 18 if black_hole_observation(p,slot.get('stellar_black_hole')) else -1
  if named_place_subject(profile):
   if not place_identity(p,profile):return -1
   detail=slot.get('place_detail_query')
@@ -3157,6 +3165,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   if volcanic_subject(slot['entity_profile']):slot['volcanic_features']=volcanic_scene_features(slot['text'])
   source=sources[slot['source_index']]
   if sources[0].get('stellar_travel_question'):slot['stellar_scene']=stellar_travel_scene(slot,source)
+  if black_hole_subject(slot['entity_profile']) and formation_request(sources,topic):
+   slot['stellar_black_hole']=collapse_mechanism(slot['text']) or formation_explanation(slot['text'])
   if causal_question_body(topic):slot['causal_question']=True
   slot['previous_scene_key']=(slot['text'],source['url'],source.get('revision_url'))
   if sources[0].get('english_search_topic'):slot['english_search_topic']=sources[0]['english_search_topic']

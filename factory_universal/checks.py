@@ -10,6 +10,9 @@ def check():
  observation={'provider':'commons','creator':'NASA/Chandra','depiction':'File:Black hole observed by Chandra.jpg',
               'alt':'X-ray observation of the material surrounding a black hole.'}
  assert app.black_hole_observation(observation)
+ assert not app.black_hole_observation(observation,stellar=True)
+ assert app.black_hole_observation({**observation,'alt':'X-ray observation of a stellar-mass black hole.'},stellar=True)
+ assert not app.black_hole_observation({**observation,'alt':'X-ray observation of a black hole across four panels.'})
  assert not app.black_hole_observation({**observation,'depiction':'File:Simulation of a Supermassive Black Hole.jpg'})
  assert app.photo_origin({**observation,'depiction':'File:Black hole - Messier 87 crop max res.jpg'})==app.photo_origin(
   {**observation,'depiction':'File:Black hole - Messier 87.jpg'})
