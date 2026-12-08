@@ -1741,8 +1741,8 @@ def black_hole_observation(candidate,stellar=False):
  if re.search(r'\b(?:panels?|mosaics?|brightness temperature|\d+ observing (?:days|epochs))\b',context,re.I):return False
  if stellar:
   direct=title+' '+details[:950]
-  if not re.search(r'\b(?:stellar[ -]mass|X[ -]ray binar\w*|black hole (?:in this binary|with a companion)|binary (?:system|companion)|microquasar|stellar remnant|stellar collapse|black hole with a mass of (?:about |approximately )?[\d.]+ times)\b',direct,re.I):return False
-  if re.search(r'\b(?:supermassive|active galactic nucleus|galactic nuclei|intermediate[ -]mass)\b',direct,re.I):return False
+  if not re.search(r'\b(?:stellar[ -]mass|X[ -]ray binar\w*|black hole (?:in this binary|with a companion)|binary (?:system|companion)|microquasar|stellar collapse|black hole with a mass of (?:about |approximately )?[\d.]+ times)\b',direct,re.I):return False
+  if re.search(r'\b(?:supermassive|active galactic nucleus|galactic nuclei|intermediate[ -]mass|(?:a thousand|thousands|[1-9]\d{3,}) times as massive as the Sun)\b',direct,re.I):return False
  return bool(re.search(r'\bblack holes?\b',context,re.I) and re.search(
   r'\b(?:X[ -]ray|infrared|optical|radio|Event Horizon Telescope|Chandra|Hubble|ALMA|observations?)\b',context,re.I))
 
