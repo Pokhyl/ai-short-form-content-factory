@@ -2,6 +2,12 @@ import app
 import storyboard
 
 def check():
+ from schematics import stellar_collapse_views
+ birth='Чорні діри утворюються після колапсу масивних зір.'
+ pressure='Коли закінчується ядерне паливо, тиск падає, і гравітація спричиняє стиснення зорі.'
+ assert len(stellar_collapse_views(birth,birth,'uk'))==3
+ assert len(stellar_collapse_views(pressure,pressure,'uk'))==3
+ assert not stellar_collapse_views(pressure,birth,'uk')
  black_hole=[{'entity_profile':{'kind':'concept','name':'black hole'}}]
  assert app.formation_request(black_hole,'как образуется черная дыра')
  assert app.formation_explanation('Чорні діри утворюються після колапсу масивних зір.')

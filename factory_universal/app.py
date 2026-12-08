@@ -1740,8 +1740,8 @@ def black_hole_observation(candidate,stellar=False):
  if re.search(r'\b(?:artist|visuali[sz]\w*|simulat\w*|animation|illustrat\w*|render\w*|diagram|sonification|installation|composite of different objects|concept)\b',title+' '+sentences(details)[0],re.I):return False
  if re.search(r'\b(?:panels?|mosaics?|brightness temperature|\d+ observing (?:days|epochs))\b',context,re.I):return False
  if stellar:
-  direct=title+' '+' '.join(sentences(details)[:2])
-  if not re.search(r'\b(?:stellar[ -]mass|X[ -]ray binar\w*|binary companion|microquasar|stellar remnant|stellar collapse)\b',direct,re.I):return False
+  direct=title+' '+details[:950]
+  if not re.search(r'\b(?:stellar[ -]mass|X[ -]ray binar\w*|black hole (?:in this binary|with a companion)|binary (?:system|companion)|microquasar|stellar remnant|stellar collapse|black hole with a mass of (?:about |approximately )?[\d.]+ times)\b',direct,re.I):return False
   if re.search(r'\b(?:supermassive|active galactic nucleus|galactic nuclei|intermediate[ -]mass)\b',direct,re.I):return False
  return bool(re.search(r'\bblack holes?\b',context,re.I) and re.search(
   r'\b(?:X[ -]ray|infrared|optical|radio|Event Horizon Telescope|Chandra|Hubble|ALMA|observations?)\b',context,re.I))
@@ -2021,7 +2021,7 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
             'black hole Event Horizon Telescope image','black hole X-ray binary observation',*queries]
    if any(slot.get('stellar_black_hole') for slot in slots):
     queries=['stellar-mass black hole Chandra image','black hole X-ray binary Chandra',
-             'stellar remnant black hole telescope observation',*queries]
+             'stellar remnant black hole telescope observation','black hole binary companion X-ray',*queries]
  if slots and slots[0].get('occupation_scene'):
   operations=list(dict.fromkeys(action for slot in slots for action in occupational_actions(slot['text'])))
   queries=[topic+' '+OCCUPATIONAL_ACTIONS[action][1] for action in operations]+[topic+' at work',*queries]
@@ -3340,14 +3340,18 @@ def beat_source(slot,source):
          'source_revision_url':source['revision_url'],'translation_model':source['translation_model']}
 
 def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
- from schematics import diagram_views,draw_diagram,relation,LABELS
+ from schematics import diagram_views,draw_diagram,relation,stellar_collapse_views,LABELS
  from storyboard import SceneUnavailable
+ collapse=black_hole_subject(sources[0].get('entity_profile',{})) and formation_request(sources,topic)
  used=set()
  views=[]
  for slot,proof in zip(slots,provenance,strict=True):
   source=sources[slot['source_index']]
   citation=source.get('revision_url')
-  supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang) if source.get('revision_id') and citation else []
+  supported=[]
+  if source.get('revision_id') and citation:
+   if collapse:supported=stellar_collapse_views(slot['text'],proof['source_span'],lang)
+   else:supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang)
   views.append(supported)
   slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
  count=max(duration//5,2*len(slots))
@@ -3356,6 +3360,9 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
  if all(len(items)>=2 for items in views) and sum(map(len,views))>=count:
   for slot,items in zip(slots,views,strict=True):
    slot['visual_shot_cap']=len(items)
+ if collapse:
+  for slot,items in zip(slots,views,strict=True):
+   if items:slot['visual_shot_cap']=len(items)
  def fill_missing(beat,slot):
   view=next((view for view in views[beat] if view not in used),None)
   if view is None:raise SceneUnavailable(slot,'No verified photograph or distinct cited diagram for this scene')
@@ -3436,9 +3443,13 @@ def run_job(jid):
     try:prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)
     except (ShotCapacityError,SceneUnavailable):
      if sources[0].get('operational_steps'):raise
-     if not workflow_profile(sources[0].get('entity_profile',{})):raise
-     sources[0]['schematic_plan']=True
-     raise SchematicPlanRequired('Plan distinct source-linked diagram scenes') from None
+     if black_hole_subject(sources[0].get('entity_profile',{})) and formation_request(sources,topic):
+      shutil.rmtree(VISUAL/jid,ignore_errors=True)
+      prepared=prepare_mixed_visuals(jid,sources,topic,lang,duration,planned_slots,provenance)
+     else:
+      if not workflow_profile(sources[0].get('entity_profile',{})):raise
+      sources[0]['schematic_plan']=True
+      raise SchematicPlanRequired('Plan distinct source-linked diagram scenes') from None
    visual_state.clear();visual_state.update(prepared)
    spoken=selected_voice_request(lang,' '.join(slot.get('spoken_text',slot['text']) for slot in planned_slots))['input']['text'];text_hash=hashlib.sha256(spoken.encode()).hexdigest()
    evidence={'phase':'images verified before synthesis','job_id':jid,'voice':SELECTED_VOICES[lang][1],'spoken_text':spoken,'text_sha256':text_hash,'beats':[{**{key:slot.get(key) for key in ('text','source_index','source_sentence','source_position','visual_targets')},**source_proof} for slot,source_proof in zip(planned_slots,provenance,strict=True)],'visuals':prepared['visual_rows'],'sources':[{'title':source['title'],'url':source['url'],'revision_url':source.get('revision_url')} for source in sources],'implementation_hashes':implementation_hashes()}

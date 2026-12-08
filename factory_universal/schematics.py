@@ -200,6 +200,29 @@ def diagram_views(profile, caption, original, lang):
     return [("chain", (topic, automation, workflow)), ("pair", (automation, workflow)), ("pair", (topic, workflow))]
 
 
+def stellar_collapse_views(caption, original, lang):
+    labels = {
+        "en": ("Massive star", "Gravitational collapse", "Black hole", "Nuclear fuel runs out", "Pressure drops", "Gravity compresses the star"),
+        "pl": ("Masywna gwiazda", "Kolaps grawitacyjny", "Czarna dziura", "Kończy się paliwo jądrowe", "Ciśnienie spada", "Grawitacja ściska gwiazdę"),
+        "ru": ("Массивная звезда", "Гравитационный коллапс", "Чёрная дыра", "Ядерное топливо заканчивается", "Давление падает", "Гравитация сжимает звезду"),
+        "uk": ("Масивна зоря", "Гравітаційний колапс", "Чорна діра", "Ядерне паливо вичерпується", "Тиск падає", "Гравітація стискає зорю"),
+    }
+    terms = (
+        r"\b(?:nuclear fuel|ядерн\w* палив\w*|термоядер\w* палив\w*|ядерн\w* топлив\w*|paliw\w* jądrow\w*)\b",
+        r"\b(?:pressure|тиск\w*|давлен\w*|ciśnieni\w*)\b",
+        r"\b(?:compress\w*|стиснен\w*|сжат\w*|ścisk\w*|zapad\w*)\b",
+    )
+    star, collapse, black_hole, fuel, pressure, compression = labels[lang]
+    if all(re.search(term, text, re.I) for term in terms for text in (caption, original)):
+        return [("chain", (fuel, pressure, compression)), ("pair", (fuel, pressure)), ("pair", (pressure, compression))]
+    terms = (r"\b(?:massive stars?|масивн\w* зір\w*|массивн\w* зв[её]зд\w*|masywn\w* gwiazd\w*)\b",
+             r"\b(?:collaps\w*|колапс\w*|коллапс\w*|zapad\w*)\b",
+             r"\b(?:black holes?|чорн\w* дір\w*|ч[её]рн\w* дыр\w*|czarn\w* dziur\w*)\b")
+    if all(re.search(term, text, re.I) for term in terms for text in (caption, original)):
+        return [("chain", (star, collapse, black_hole)), ("pair", (star, collapse)), ("pair", (collapse, black_hole))]
+    return []
+
+
 BUSINESS_LABELS = {
     "en": ("Business processes", "Repetitive tasks", "Software agents"),
     "pl": ("Procesy biznesowe", "Powtarzalne zadania", "Agenci programowi"),
