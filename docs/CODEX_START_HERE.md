@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-07
+# Current Studio release — 2026-12-08
+
+Studio runs application commit `bb920e7`. Wikimedia API and photo downloads share the same request spacing. The Studio card distinguishes HTTP 429 from a shortage of suitable images. The Ukrainian 45-second black hole formation candidate passed review with seven telescope observations and two source-linked diagrams. See [the reproduction and frame review](../acceptance/factory-universal/2026-12-07-black-hole/README.md).
+
+# Earlier Studio release — 2026-12-07
 
 Studio runs application commit `e97dd2b`. The worker recovers subjects from supported causal questions, checks that the narration contains an explanation and searches for scene-matched photographs. The public Ukrainian 45-second request about reaching nearby stars produced 1,350 frames and played in Chrome. The English tide control now uses coastal photographs throughout. See [the source, midpoint and deployment checks](../acceptance/factory-universal/2026-12-07-causal-questions/README.md).
 
