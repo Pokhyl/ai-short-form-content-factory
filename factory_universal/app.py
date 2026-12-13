@@ -3353,7 +3353,7 @@ def beat_source(slot,source):
          'source_revision_url':source['revision_url'],'translation_model':source['translation_model']}
 
 def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
- from schematics import diagram_views,draw_diagram,relation,stellar_collapse_views,LABELS
+ from schematics import diagram_views,draw_diagram,relation,stellar_collapse_views,cosmology_views,LABELS
  from storyboard import SceneUnavailable
  collapse=black_hole_subject(sources[0].get('entity_profile',{})) and formation_request(sources,topic)
  used=set()
@@ -3363,7 +3363,8 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
   citation=source.get('revision_url')
   supported=[]
   if source.get('revision_id') and citation:
-   if collapse:supported=stellar_collapse_views(slot['text'],proof['source_span'],lang)
+   if sources[0].get('primary_question_source'):supported=cosmology_views(slot['text'],proof['source_span'],lang)
+   elif collapse:supported=stellar_collapse_views(slot['text'],proof['source_span'],lang)
    else:supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang)
   views.append(supported)
   slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
@@ -3450,7 +3451,7 @@ def run_job(jid):
    from storyboard import SceneUnavailable
    provenance=[beat_source(slot,sources[slot['source_index']]) for slot in planned_slots]
    shutil.rmtree(VISUAL/jid,ignore_errors=True)
-   if sources[0].get('schematic_plan'):
+   if sources[0].get('schematic_plan') or sources[0].get('primary_question_source'):
     prepared=prepare_mixed_visuals(jid,sources,topic,lang,duration,planned_slots,provenance)
    else:
     try:prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)

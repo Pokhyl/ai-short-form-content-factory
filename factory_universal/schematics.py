@@ -200,6 +200,29 @@ def diagram_views(profile, caption, original, lang):
     return [("chain", (topic, automation, workflow)), ("pair", (automation, workflow)), ("pair", (topic, workflow))]
 
 
+def cosmology_views(caption, original, lang):
+    # Each label is copied from the spoken sentence and its cited passage.
+    concepts = (
+        r'(?:теорі[яюї]|теори[яию]|theory of the|teori[ęa]) (?:Великого вибуху|Большого взрыва|Big Bang|Wielkiego Wybuchu)',
+        r'(?:модель|теорією|теорией|model of the) (?:гарячого Всесвіту|горячей Вселенной|hot universe)',
+        r'(?:реліктового випромінювання|реликтового излучения|cosmic microwave background|promieniowania tła)',
+        r'\d+[,.]?\d* (?:тисяч|тысяч|мільйонів|миллионов|thousand|million) (?:років|лет|years)',
+        r'\d+ (?:Кельвінів|кельвинов|kelvin)',
+        r'(?:температура знизилася|температура снизилась|temperature fell)',
+        r'(?:гарячого|холодний) (?:стану|початок Всесвіту)',
+    )
+    labels = []
+    for pattern in concepts:
+        match = re.search(pattern, caption, re.I)
+        if match and match[0].casefold() in original.casefold():
+            labels.append(match[0])
+    if len(labels) < 2:
+        return []
+    if len(labels) == 2:
+        return [('pair', tuple(labels))]
+    return [('chain', tuple(labels[:3])), ('pair', tuple(labels[:2])), ('pair', tuple(labels[1:3]))]
+
+
 def stellar_collapse_views(caption, original, lang):
     labels = {
         "en": ("Massive star", "Gravitational collapse", "Black hole", "Nuclear fuel runs out", "Pressure drops", "Gravity compresses the star"),
