@@ -2563,7 +2563,7 @@ def rank_storyboard_photos(candidates,scene_slots,beat_for_shot,topic):
  def portrait_priority(candidate):
   width,height=candidate.get('width') or 0,candidate.get('height') or 0
   # Rank portrait subjects by the area they can occupy without a crop.
-  return min(width*1400/(height*1040),height*1040/(width*1400)) if 0<width<height else 0
+  return min(width*1920/(height*1080),height*1080/(width*1920)) if width>0 and height>0 else 0
  portraits=[portrait_priority(candidate) for candidate in candidates]
  def order(index,score):return (-score,-portraits[index],index)
  scores={};shot_options=[];edges=[]
@@ -2608,9 +2608,14 @@ def make_card(raw,caption,dest,credit=None):
   im=ImageOps.exif_transpose(src).convert('RGB')
   if min(im.size)<320:raise ValueError('photo resolution too small')
   bg=Image.new('RGB',(1080,1920),(7,13,23))
-  top=185 if credit and credit.get('context_label') else 95
-  height=1495-top
-  fg=ImageOps.contain(im,(1040,height),method=Image.Resampling.LANCZOS)
+  for size in range(40,23,-2):
+   face=font(size,True);lines=wrap(caption,face);line_height=size+12
+   if len(lines)*line_height<=300:break
+  else:raise ValueError('complete caption cannot fit in the readable caption area')
+  caption_top=1880-64-len(lines)*line_height
+  top=185 if credit and credit.get('context_label') else 95 if credit and credit.get('provider')=='commons' else 0
+  height=caption_top-12-top
+  fg=ImageOps.contain(im,(1080,height),method=Image.Resampling.LANCZOS)
   bg.paste(fg,((1080-fg.width)//2,top+(height-fg.height)//2))
   layer=Image.new('RGBA',(1080,1920),(0,0,0,0));d=ImageDraw.Draw(layer)
   if credit and credit.get('provider')=='commons':
@@ -2624,12 +2629,8 @@ def make_card(raw,caption,dest,credit=None):
   if credit and credit.get('context_label'):
    d.rounded_rectangle((32,104,1048,176),radius=18,fill=(7,13,23,245))
    d.text((56,124),credit['context_label'],font=font(27,True),fill='white')
-  d.rounded_rectangle((42,1510,1038,1880),radius=38,fill=(7,13,23,224),outline=(255,255,255,50),width=2)
-  for size in range(40,23,-2):
-   face=font(size,True);lines=wrap(caption,face);line_height=size+12
-   if len(lines)*line_height<=300:break
-  else:raise ValueError('complete caption cannot fit in the readable caption area')
-  y=1545
+  d.rounded_rectangle((42,caption_top,1038,1880),radius=38,fill=(7,13,23,224),outline=(255,255,255,50),width=2)
+  y=caption_top+32
   for line in lines:d.text((82,y),line,font=face,fill='white');y+=line_height
   d.text((42,1882),'Adaptation: CC BY-SA 4.0 | https://creativecommons.org/licenses/by-sa/4.0/',font=font(15),fill='white')
   d.text((42,1900),'Text: Wikimedia contributors. Full authors, sources and changes are embedded in MP4 credits.',font=font(15),fill='white')
