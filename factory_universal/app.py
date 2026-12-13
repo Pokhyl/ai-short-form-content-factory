@@ -1213,8 +1213,8 @@ def load_sources(topic,lang,duration=None):
   title={'en':'Big Bang','pl':'Wielki Wybuch','uk':'Великий вибух','ru':'Большой взрыв'}[lang]
   sources=load_wikipedia_sources(title,lang,duration)
   if sources and sources[0]['title'].casefold()==title.casefold():
-   sources[0]['question_topic']=title
-   return sources
+   return [{**sources[0],'question_topic':title,'primary_question_source':True}]
+  return []
  if stellar_travel_question(topic):
   return stellar_travel_sources(topic,lang,duration)
  occupation=occupational_research(topic,lang,duration)
@@ -3436,7 +3436,7 @@ def run_job(jid):
   example=operational_example(sources,topic,lang,duration)
   if example and not subject_rejected(topic,lang,example[0]['entity_profile'].get('id')):sources=example
   slots=plan_script(sources,topic,lang,duration)
-  if not slots and not sources[0].get('translation_model'):
+  if not slots and not sources[0].get('translation_model') and not sources[0].get('primary_question_source'):
    translated=translated_research_sources(topic,lang,duration)
    if translated and not subject_rejected(topic,lang,translated[0].get('entity_profile',{}).get('id')):
     translated_slots=plan_script(translated,topic,lang,duration)
