@@ -1209,6 +1209,12 @@ def occupational_research(topic,lang,duration):
  return [source]
 
 def load_sources(topic,lang,duration=None):
+ if re.fullmatch(r'(?:как (?:образовалась|возникла) вселенная|як (?:утворився|виник) всесвіт|how did the universe (?:form|begin)|jak powstał wszechświat)[ ?.!]*',topic.strip(),re.I):
+  title={'en':'Big Bang','pl':'Wielki Wybuch','uk':'Великий вибух','ru':'Большой взрыв'}[lang]
+  sources=load_wikipedia_sources(title,lang,duration)
+  if sources and sources[0]['title'].casefold()==title.casefold():
+   sources[0]['question_topic']=title
+   return sources
  if stellar_travel_question(topic):
   return stellar_travel_sources(topic,lang,duration)
  occupation=occupational_research(topic,lang,duration)
@@ -2988,6 +2994,12 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   minimum=scene_narration_floor(sources,topic,duration)
   if minimum and not measured_plan and natural_duration_ms(script,lang)<minimum:
    raise IllustratedNarrationUnavailable('Source-backed and illustrated narration is too short for the requested duration')
+  if attempts and attempts[-1].get('characters') and source_overview_mode(sources):
+   low,high=natural_voice_window(duration)
+   prior=attempts[-1]
+   projected=len(spoken)*prior['duration_ms']/prior['characters']
+   if abs(projected-(low+high)/2)>=abs(prior['duration_ms']-(low+high)/2) and not low<=projected<=high:
+    raise IllustratedNarrationUnavailable('The illustrated script could not get closer to the requested narration duration')
   if identity in seen:raise ValueError('Duplicate narration prevented before synthesis')
   seen.add(identity)
   update(jid,stage='voice',progress=50,message='Creating narration with your selected '+lang.upper()+' voice; attempt '+str(attempt))

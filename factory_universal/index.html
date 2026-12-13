@@ -12,6 +12,7 @@ function cardHTML(j){
  var summary=j.message;
  if(j.status==='failed'){
   if(/\bHTTP 429\b/i.test(j.error||''))summary='The source service temporarily limited requests (HTTP 429). Try again later.';
+  else if(/three distinct natural narration texts did not fit/i.test(j.error||''))summary='The recorded narration could not fit the requested duration.';
   else summary=j.message.indexOf('research')>=0?'Could not prepare a complete script from the sources.':j.message.indexOf('visual')>=0?'Could not find enough suitable images.':'Video creation failed.';
  }
  var error=j.error?'<details><summary class="error">Error details</summary><p class="error">'+esc(j.error)+'</p></details>':'';
