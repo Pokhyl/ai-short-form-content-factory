@@ -248,7 +248,11 @@ def draw_diagram(path, layout, labels, citation, lang, font, wrap):
     image = Image.new("RGB", (1040, 1240), "#0d1828")
     draw = ImageDraw.Draw(image)
     draw.text((64, 64), diagram.upper(), font=font(31, True), fill="#a9d8ee")
-    if layout in {"epoch","temperature","recombination","transmission"}:
+    from explain import LAYOUTS
+    if layout in LAYOUTS:
+        from science_art import draw as draw_science
+        draw_science(image, layout, labels, lang, font)
+    elif layout in {"epoch","temperature","recombination","transmission"}:
         from cosmology import draw_event
         draw_event(image, layout, labels, lang, font)
     else:

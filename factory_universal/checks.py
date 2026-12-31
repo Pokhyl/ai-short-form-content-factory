@@ -735,9 +735,12 @@ def check():
  assert not app.photographic_metadata({'alt':'Photosynthesis chart','depiction':'File:Photosynthesis.svg'})
  assert app.photographic_metadata({'alt':'A photograph of green leaves','depiction':''})
  # Request whole stock photos, never the provider's portrait crop.
- fixture_photo={'id':123,'width':2400,'height':1600,'src':{'original':'https://images.pexels.com/photos/123/photo.jpeg','portrait':'https://images.pexels.com/photos/123/photo.jpeg?fit=crop&h=1200'}}
- with patch.object(app,'PROVIDERS',{'Pexels API':{'value':'fixture-only'}}),patch.object(app,'cache_fetch',lambda key,fetch:fetch()),patch.object(app,'http_json',lambda *args,**kwargs:{'photos':[fixture_photo]}):
-  photo=app.photo_search('example','en')[0]
+ import stock
+ fixture_photo={'id':123,'width':2400,'height':1600,'alt':'A waterfall','photographer':'Example',
+                'url':'https://www.pexels.com/photo/123/','photographer_url':'https://www.pexels.com/@sample/',
+                'src':{'original':'https://images.pexels.com/photos/123/photo.jpeg','portrait':'https://images.pexels.com/photos/123/photo.jpeg?fit=crop&h=1200'}}
+ photo=stock.candidates('pexels',{'photos':[fixture_photo]},'example')[0]
+ assert photo['license']=='Pexels License' and photo['creator']=='Example'
  query=app.urllib.parse.parse_qs(app.urllib.parse.urlsplit(photo['url']).query)
  assert query['w']==['1600'] and not any(key in query for key in ['crop','fit','h'])
 
@@ -1139,7 +1142,7 @@ def check():
 
  # A search-rate response stops the provider sequence immediately.
  rate=app.urllib.error.HTTPError('https://images.example/',429,'rate limited',{},None)
- with patch.object(app,'SEARCH_QUERIES',{'stock':set(),'commons':set()}),patch.object(app,'DISCOVERED_PHOTOS',{}),patch.object(app,'media_aliases',return_value=['Example topic']),patch.object(app,'photo_search',side_effect=AssertionError('Stock sources must not be mixed into the share-alike adaptation')),patch.object(app,'commons_search',side_effect=rate) as search:
+ with patch.object(app,'SEARCH_QUERIES',{'stock':set(),'commons':set()}),patch.object(app,'DISCOVERED_PHOTOS',{}),patch.object(app,'media_aliases',return_value=['Example topic']),patch.object(app,'photo_search',side_effect=AssertionError('Unknown subjects must not be sent to a stock provider')),patch.object(app,'commons_search',side_effect=rate) as search:
   try:app.discover_photos('Example topic','en',[{'text':'Example topic','process_intent':False}])
   except app.urllib.error.HTTPError as error:assert error.code==429
   else:raise AssertionError('Search rate limit was swallowed')
@@ -1238,7 +1241,9 @@ def check():
  assert app.photo_score(wet_mesh,{'text':'The paper dries on racks.','process_intent':True,'source_driven':True},'How paper is made')<0
  assert 'drain' in app.visual_actions('papermaking paper mesh')
  # Share-alike material is admitted with explicit author/licence data; NC/ND remain excluded.
- assert app.COMMONS_ONLY
+ assert not app.photo_index.supports_stock(app,compact['entity_profile'],[compact])
+ assert app.photo_index.supports_stock(app,{'id':'Q34038','name':'waterfall','kind':'concept'},[{'text':'Water is falling.'}])
+ assert not app.supported_commons_license('Pexels License','https://www.pexels.com/license/','Example')
  assert app.supported_commons_license('CC BY-SA 4.0','https://creativecommons.org/licenses/by-sa/4.0/','Example Author')
  assert app.supported_commons_license('CC BY-SA 3.0','https://creativecommons.org/licenses/by-sa/3.0/','Example Author')
  assert not app.supported_commons_license('CC BY-SA 4.0','https://example.org/wrong-license','Example Author')

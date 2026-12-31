@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 import base64, hashlib, threading, json, os, re, shutil, sqlite3, subprocess, time, urllib.parse, urllib.request, uuid, wave, unicodedata, sys, signal, math
-from concurrent.futures import ThreadPoolExecutor
+import production
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from visual_verifier import VisualVerifier
+import photo_index
+import explain
 from captions import spoken_form
 
 DATA=Path('/data'); ROOT=DATA/'factory-universal'; DB=ROOT/'jobs.sqlite3'
@@ -19,15 +21,19 @@ WORKER=os.getenv('MEDIA_WORKER_URL','http://shorts-v2-media-worker-1:3001').rstr
 LANGS={'en':'en','pl':'pl','ru':'ru','uk':'uk'}; DURATIONS={15,30,45,60}
 STOP=set('the and for with from that this are was were have has into its which their about when where what how why over under after before through between each more most some than then they them these those there here because while also such many much very just often can could will would been being who whose your you our not but all one two three first second new used made make use using known called include including during according part parts people роки років який яка яке які цей ця це ці того для про при після перед між через також може має було були його її їх свої свій вони він все усі більш менш дуже інші один одна одно дві два три что это как для при после перед между через также может имеет было его ее их свои он она все более менее очень другие אחד'.split())
 ROOT.mkdir(parents=True,exist_ok=True)
-POOL=ThreadPoolExecutor(max_workers=1)
 
 def implementation_hashes():
  base=Path(__file__).parent
- return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py','cosmology.py','captions.py')}
+ return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py','cosmology.py','captions.py','photo_index.py','explain.py','science_art.py','stock.py','production.py')}
 
 def now(): return datetime.now(timezone.utc).isoformat()
+class JobConnection(sqlite3.Connection):
+ # sqlite3 commits/rolls back a managed connection but otherwise leaves it open.
+ def __exit__(self,*args):
+  try:return super().__exit__(*args)
+  finally:self.close()
 def connect():
- c=sqlite3.connect(DB,timeout=20); c.row_factory=sqlite3.Row
+ c=sqlite3.connect(DB,timeout=20,factory=JobConnection); c.row_factory=sqlite3.Row
  c.execute('PRAGMA journal_mode=WAL'); c.execute('PRAGMA busy_timeout=20000')
  return c
 def init_db():
@@ -36,7 +42,7 @@ def init_db():
   if 'origin' not in {row['name'] for row in c.execute('PRAGMA table_info(jobs)')}:c.execute("ALTER TABLE jobs ADD COLUMN origin TEXT NOT NULL DEFAULT 'user'")
   c.execute('CREATE TABLE IF NOT EXISTS source_decisions(topic_key TEXT NOT NULL,language TEXT NOT NULL,entity_id TEXT NOT NULL,decision TEXT NOT NULL,note TEXT,created_at TEXT NOT NULL,PRIMARY KEY(topic_key,language,entity_id))')
   c.execute("CREATE TABLE IF NOT EXISTS voice_attempts(job_id TEXT NOT NULL,attempt INTEGER NOT NULL,text_sha256 TEXT NOT NULL,voice TEXT NOT NULL,state TEXT NOT NULL,receipt TEXT,PRIMARY KEY(job_id,attempt))")
-  c.execute("UPDATE jobs SET status='failed',stage='interrupted',message='Process restarted before completion',error='interrupted' WHERE status IN ('queued','running')")
+  production.init(c)
 def update(jid,**fields):
  fields['updated_at']=now()
  with connect() as c:c.execute('UPDATE jobs SET '+','.join(k+'=?' for k in fields)+' WHERE id=?',(*fields.values(),jid))
@@ -1437,6 +1443,9 @@ def script_covers_identifier_scope(sources,topic,lang,slots):
  return identifier_scope(sources,topic,lang)<=identifier_scope_terms(' '.join(slot['text'] for slot in slots),lang)
 
 def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=()):
+ if explain.active(sources,topic,sys.modules[__name__]):
+  plan=explain.formation_plan(sources[0],lang,duration,int(max_beats or duration//5),excluded_narrations,sys.modules[__name__])
+  if plan and script_covers_identifier_scope(sources,topic,lang,plan):return plan
  if sources and sources[0].get('primary_question_source'):
   from cosmology import origin_plan
   timeline=origin_plan(sources[0],lang,duration,int(max_beats or duration//5),excluded_narrations,sys.modules[__name__])
@@ -1514,38 +1523,14 @@ def storyboard_beats(shot_count,slots):
  return [i for i,count in enumerate(counts) for _ in range(count)]
 
 def photo_search(topic,lang):
- found=[];errors=[];pex=(PROVIDERS.get('Pexels API') or {}).get('value','').strip();pix=(PROVIDERS.get('Pixabay API') or {}).get('value','').strip()
- if pex:
-  try:
-   locale={'en':'en-US','pl':'pl-PL','ru':'ru-RU','uk':'uk-UA'}[lang];q=urllib.parse.urlencode({'query':topic,'per_page':80,'locale':locale})
-   data=cache_fetch('pexels-all-v2|'+lang+'|'+topic,lambda:http_json('https://api.pexels.com/v1/search?'+q,{'Authorization':pex},25))
-   for x in data.get('photos') or []:
-    src=x.get('src') or {};url=src.get('original') or src.get('large2x') or src.get('large')
-    if url and src.get('original'):
-     parsed=urllib.parse.urlsplit(url);query=dict(urllib.parse.parse_qsl(parsed.query));query.update({'auto':'compress','cs':'tinysrgb','w':'1600'})
-     for key in ('h','fit','crop'):query.pop(key,None)
-     url=urllib.parse.urlunsplit((parsed.scheme,parsed.netloc,parsed.path,urllib.parse.urlencode(query),''))
-    if url:found.append({'provider':'pexels','id':str(x.get('id')),'alt':x.get('alt') or '','query':topic,'url':url,'source_url':x.get('url') or '','creator':x.get('photographer') or '','creator_url':x.get('photographer_url') or '','width':int(x.get('width') or 0),'height':int(x.get('height') or 0)})
-  except Exception as e:errors.append('Pexels unavailable (HTTP '+str(getattr(e,'code','request error'))+')')
- if pix:
-  try:
-   q=urllib.parse.urlencode({'key':pix,'q':topic,'lang':lang if lang in {'en','pl','ru'} else 'en','image_type':'photo','safesearch':'true','per_page':200})
-   data=cache_fetch('pixabay-all-v2|'+lang+'|'+topic,lambda:http_json('https://pixabay.com/api/?'+q,timeout=25))
-   for x in data.get('hits') or []:
-    url=x.get('largeImageURL') or x.get('webformatURL')
-    if url:found.append({'provider':'pixabay','id':str(x.get('id')),'alt':x.get('tags') or '','query':topic,'url':url,'source_url':x.get('pageURL') or '','creator':x.get('user') or '','creator_url':'https://pixabay.com/users/'+urllib.parse.quote(str(x.get('user') or ''))+'/','width':int(x.get('imageWidth') or x.get('webformatWidth') or 0),'height':int(x.get('imageHeight') or x.get('webformatHeight') or 0)})
-  except Exception as e:errors.append('Pixabay unavailable (HTTP '+str(getattr(e,'code','request error'))+')')
- unique={}
- for x in found:
-  key=(x['provider'],x['id'])
-  if key not in unique and x['width']>=640 and x['height']>=640:unique[key]=x
- if not unique:raise ValueError('; '.join(errors) if errors else 'photo search returned no usable results')
- return list(unique.values())
+ from stock import search
+ return search(sys.modules[__name__],topic)
+
 def plain_metadata(value):
  parser=WikiHTML();parser.feed(str(value or ''))
  return re.sub(r'\s+',' ',parser.text()).strip()
 OUTPUT_LICENSE={'name':'CC BY-SA 4.0','url':'https://creativecommons.org/licenses/by-sa/4.0/'}
-COMMONS_ONLY=True
+
 
 def supported_commons_license(name,url,artist):
  allowed={'Public domain','CC0','CC BY 2.0','CC BY 2.5','CC BY 3.0','CC BY 4.0','CC BY-SA 3.0','CC BY-SA 4.0'}
@@ -1661,20 +1646,24 @@ def institutional_gallery_photo(photo,profile):
 def source_photo_supplement(source):
  profile=source.get('entity_profile',{})
  if not profile or source.get('photo_supplement_loaded'):return False
+ api=sys.modules[__name__]
  if not source.get('article_media_loaded'):
-  for photo in article_photo_candidates(source):DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
+  for photo in photo_index.optional(api,lambda:article_photo_candidates(source)):DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
   source['article_media_loaded']=True
+ for photo in photo_index.optional(api,lambda:photo_index.linked_photos(api,source)):
+  DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
  category=profile.get('commons_category')
- if category:
-  categories=[category]
+ if category or photo_index.galleries(profile):
+  categories=[category] if category else []
   # Search can be unavailable while direct category and revision lookups
   # still work. Add one bounded city view, keeping native place verification.
   if named_place_subject(profile) and re.search(r'\b(?:city|town|capital)\b',profile.get('visual_description',''),re.I):
    categories.append('Aerial photographs of '+category)
   categories.extend(planet_galleries(profile))
-  for group in categories:
+  categories.extend(photo_index.galleries(profile))
+  for group in dict.fromkeys(categories):
    category_title='Category:'+group
-   for photo in category_photos(group):
+   for photo in photo_index.optional(api,lambda:category_photos(group)):
     candidate=DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
     # A direct category membership can be paginated out of prop=categories.
     candidate['categories']=list(dict.fromkeys([*candidate.get('categories',[]),category_title]))
@@ -1852,6 +1841,7 @@ def compact_object_observation(candidate,slot):
  if not institutional_astronomical_photo(candidate):return False
  title=candidate.get('depiction','')
  description=candidate.get('alt','').removeprefix(title).strip()
+ if re.search(r'\b(?:pullout|ullout|labels?|annotations?|montage|comparison|artist|illustration|insets?)\b',title,re.I):return False
  context=' '.join(sentences(description)[:3])
  object_name=r'neutron stars?|pulsars?|magnetars?' if profile['name'].casefold()=='neutron star' else re.escape(profile['name'])+r's?'
  return bool(re.search(r'\b(?:x[ -]ray|optical|infrared|radio|Chandra|Hubble|Webb)\b',context,re.I)
@@ -2074,12 +2064,15 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
  profile=slots[0].get('entity_profile',{}) if slots else {}
  aliases=list(dict.fromkeys(alias for slot in slots for alias in slot.get('topic_aliases',[])))
  photographic_example=any(slot.get('operation') for slot in slots)
- for query in ([] if COMMONS_ONLY or photographic_example or profile.get('kind')=='human' or named_astronomical_subject(profile) or named_place_subject(profile) else list(dict.fromkeys(visual_queries(topic,lang,slots)+aliases))[:7]):
+ # A single English search per provider is sufficient to seed a general topic.
+ stock_queries=[topic] if photo_index.supports_stock(sys.modules[__name__],profile,slots) else []
+ for query in stock_queries:
   key=query.casefold().strip()
-  if key not in SEARCH_QUERIES['stock'] and len(SEARCH_QUERIES['stock'])>=7:continue
+  if SEARCH_QUERIES['stock']:break
   SEARCH_QUERIES['stock'].add(key)
   try:
    for candidate in photo_search(query,lang):pool.setdefault((candidate['provider'],candidate['id']),candidate)
+  except ImageServiceError:raise
   except Exception as e:
    if getattr(e,'code',None) in {429,503}:raise
    errors.append(str(e))
@@ -2470,6 +2463,7 @@ def photo_score(p,slot,topic):
   if named_astronomical_subject(profile) and institutional_gallery_photo(p,profile):category_identity=True
   if not any(group and group<=meta for group in groups) and not supported_concept and not category_identity and not insect_profile:return -1
  if not process_topic and not slot.get('source_driven') and p.get('provider')=='pixabay' and len(anchors)>1 and not any(group and group<=set(tokens(tag)) for group in groups for tag in depiction.split(',')):return -1
+ if p.get('provider') in {'pixabay','pexels'} and not process_topic and anchors and not any(group and group<=meta for group in groups):return -1
  if p.get('provider') in {'pixabay','pexels'} and re.search(r'\b(?:fantasy|sci[ -]?fi|digital art|3d render|ai[ -]generated)\b',depiction,re.I):return -1
  work_context=r'\b(?:factor(?:y|ies)|mill(?:ing)?|refiner\w*|manufactur\w*|production|assembly|machine\w*|workshop|artisan\w*|craftsman|glassblow\w*|furnace\w*|kiln\w*|industrial|anneal\w*|lehr|leer|oven|inspection box|final inspection|glass works|laborator\w*|\w{3,}making|handmade|bakery|kitchen|brewery|fabryk\w*|warsztat\w*|завод\w*|цех\w*|мастерск\w*|майстер\w*|виробниц\w*)'
  if process_topic and not equipment and not re.search(work_context,depiction,re.I) and not (visual_actions(depiction+' '+p.get('alt','')[:300])-{'production'}):return -1
@@ -2770,14 +2764,16 @@ def make_card(raw,caption,dest,credit=None,position=None):
   d.text((540,caption_top+line_height*(i+.5)),line,anchor='mm',font=face,fill='#f7f9ff')
  # Compact on-frame credit. Full author strings, source URLs, licenses and
  # modification notices are preserved verbatim in MP4 and companion credits.
- if credit.get('provider')=='commons':
+ if credit.get('provider') in {'pexels','pixabay'}:
+  attribution=credit['creator']+'   /   '+credit['provider'].title()
+ elif credit.get('provider')=='commons':
   author=' '.join(credit['creator'].split())
   if font(21).getlength(author)>620:author='Wikimedia Commons · #'+credit.get('id','')
   attribution=author+'   /   '+credit['license']
  else:attribution='Universal Video Factory   /   CC BY-SA 4.0'
  for i,line in enumerate(wrap(attribution,font(21),940)):
   d.text((540,1768+i*26),line,font=font(21),anchor='mm',fill='#b1c0d0')
- d.text((540,1842),'CC BY-SA 4.0    ·    Full credits in MP4 metadata',font=font(20),fill='#8b9eb6',anchor='mm')
+ d.text((540,1842),'Studio · CC BY-SA 4.0    ·    Photo licenses in MP4 metadata',font=font(20),fill='#8b9eb6',anchor='mm')
  bg.save(dest,'JPEG',quality=92,optimize=True,subsampling=0)
 
 class ImageServiceError(RuntimeError):
@@ -3002,6 +2998,8 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
    if truncated_dependent_clause(beat['caption'],span,lang) or context_dependent_sentence(beat['caption']) or incidental_place_event(beat['caption'],topic,sources[0].get('entity_profile',{})) or incidental_manufacturing_history(beat['caption'],topic) or incidental_material_behavior(beat['caption'],topic):valid=False;break
    slots.append({'text':beat['caption'],'language':lang,'source_index':index,'source_sentence':span,'source_position':start,'process_intent':manufacturing_intent(topic)})
   if not valid or not slots or len(slots)>duration//5 or not script_covers_identifier_scope(sources,topic,lang,slots):continue
+  if explain.active(sources,topic,sys.modules[__name__]) and duration>=35 and not any(
+     'capture' in dict(explain.views(slot['text'],slot['source_sentence'],lang)) for slot in slots):continue
   # A previously measured, source-verified script remains useful after its
   # audio cache expires. The normal worker still rechecks images before
   # synthesizing and validates the new recording against the natural window.
@@ -3101,7 +3099,9 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
  from storyboard import SceneUnavailable,phrase_in
  tried=set()
  for planning_attempt in range(20):
-  if not slots:raise IllustratedNarrationUnavailable('No complete source narration with enough scene-matched media')
+  if not slots:
+   if sources and sources[0].get('search_unavailable'):raise WikiServiceError({'code':'search-unavailable'})
+   raise IllustratedNarrationUnavailable('No complete source narration with enough scene-matched media')
   try:
    before_send(slots)
    return slots
@@ -3306,10 +3306,12 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
   try:
    source=sources[0]
    if source_photo_supplement(source):return True
-   if source.get('indexed_photos_attempted') or not allow_index or not slots[0].get('process_intent'):return False
+   if source.get('indexed_photos_attempted') or not allow_index or not (slots[0].get('process_intent') or source.get('entity_profile',{}).get('id')):return False
    scene_slots=slots if beat is None else [slots[beat]]
    subject=(slots[0].get('topic_aliases') or [topic])[0]
-   queries=list(dict.fromkeys(query_plan(scene_slots)+visual_queries(subject,'en',scene_slots)))
+   if compact_object(source.get('entity_profile',{})):
+    queries=[subject+' Chandra X-ray image',subject+' pulsar observatory']
+   else:queries=list(dict.fromkeys(query_plan(scene_slots)+visual_queries(subject,'en',scene_slots)))
    queries=[query for query in queries if ':' not in query][:2]
    if not queries:return False
    source['indexed_photos_attempted']=True
@@ -3424,11 +3426,18 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
  beat_for_shot=storyboard_beats(visual_count,slots)
  shots_per_beat=[beat_for_shot.count(index) for index in range(beat_count)];first_shot=[beat_for_shot.index(index) for index in range(beat_count)]
  scene_slots=shot_slots(slots,beat_for_shot)
+ if not sources[0].get('history_media_checked') and slots[0]['source_driven']:
+  sources[0]['history_media_checked']=True
+  api=sys.modules[__name__]
+  for photo in photo_index.optional(api,lambda:photo_index.previous_photos(api,slots[0]['entity_profile'].get('id'))):
+   DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
  if duration>=45 and slots[0]['source_driven'] and slots[0]['entity_profile'].get('kind')=='concept' and not slots[0].get('process_intent') and not sources[0].get('article_media_loaded'):
   try:
    for photo in article_photo_candidates(sources[0]):DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
   except urllib.error.HTTPError as error:
    if error.code in {429,503}:raise
+  except WikiServiceError as error:
+   if getattr(error,'code',None)==429:raise
   except (OSError,ValueError):pass
   sources[0]['article_media_loaded']=True
  visual_rejections=sum(len(source.get('visual_planning_rejections',[])) for source in sources)
@@ -3443,6 +3452,9 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
    source_photo_supplement(sources[0]);candidates=list(DISCOVERED_PHOTOS.values())
  finally:
   if slots[0].get('search_unavailable'):sources[0]['search_unavailable']=True
+ if fill_missing and compact_object(slots[0]['entity_profile']) and not sources[0].get('photo_supplement_loaded'):
+  if sum(compact_object_observation(p,slots[0]) for p in candidates)<visual_count:
+   source_photo_supplement(sources[0]);candidates=list(DISCOVERED_PHOTOS.values())
  if sources[0].get('entity_profile',{}).get('kind')=='human':
   profile=sources[0]['entity_profile']
   portrait_queries={'haswbstatement:P180='+profile['id'],profile['name']+' incategory:"CC-BY-2.0" -intitle:Caricature -intitle:graph','intitle:"'+profile['name']+'" incategory:"CC-BY-4.0" -intitle:Caricature -intitle:graph'}
@@ -3455,6 +3467,12 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
  for slot in slots:slot['visual_competitors']=competitors
  get_pixel_verifier()
  shot_options,edges=rank_storyboard_photos(candidates,scene_slots,beat_for_shot,media_topic)
+ # Some processes (e.g. electron capture) are not telescope photographs.
+ # Reserve their exact explanatory diagrams before spending scarce photos.
+ if fill_missing:
+  for i,beat in enumerate(beat_for_shot):
+   if i>0 and i-first_shot[beat] >= shots_per_beat[beat]-slots[beat].get('illustrate',0):
+    shot_options[i]=[(scene_slots[i],[])];edges[i]=[]
  from storyboard import SceneUnavailable
  try:allocated=allocate_photos(candidates,slots,media_topic,visual_count,scene_slots=scene_slots,edges=edges,allow_partial=fill_missing is not None)
  except SceneUnavailable as error:
@@ -3633,6 +3651,7 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
  from schematics import diagram_views,draw_diagram,relation,stellar_collapse_views,LABELS
  from storyboard import SceneUnavailable
  collapse=black_hole_subject(sources[0].get('entity_profile',{})) and formation_request(sources,topic)
+ science=explain.active(sources,topic,sys.modules[__name__])
  views=[]
  for slot,proof in zip(slots,provenance,strict=True):
   source=sources[slot['source_index']]
@@ -3642,6 +3661,10 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
    if sources[0].get('primary_question_source'):
     from cosmology import views as cosmology_graphics
     supported=cosmology_graphics(slot['text'],proof['source_span'])
+   elif science:
+    supported=explain.views(slot['text'],proof['source_span'],lang)
+    slot['illustrate']=len(supported) if 'capture' in dict(supported) else min(1,len(supported))
+    if supported:slot['visual_shot_cap']=2
    elif collapse:supported=stellar_collapse_views(slot['text'],proof['source_span'],lang)
    else:supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang)
   views.append(supported)
@@ -3733,7 +3756,7 @@ def run_job(jid):
    from storyboard import SceneUnavailable
    provenance=[beat_source(slot,sources[slot['source_index']]) for slot in planned_slots]
    shutil.rmtree(VISUAL/jid,ignore_errors=True)
-   if sources[0].get('schematic_plan') or sources[0].get('primary_question_source'):
+   if sources[0].get('schematic_plan') or sources[0].get('primary_question_source') or explain.active(sources,topic,sys.modules[__name__]):
     prepared=prepare_mixed_visuals(jid,sources,topic,lang,duration,planned_slots,provenance)
    else:
     try:prepared=prepare_visuals(jid,sources,topic,lang,duration,planned_slots)
@@ -3803,7 +3826,7 @@ def run_job(jid):
   full=subprocess.run(['ffmpeg','-nostdin','-v','error','-i',str(video),'-f','null','-'],capture_output=True,text=True,timeout=150)
   if full.returncode:raise ValueError('full MP4 decode failed')
   if not rendered.get('qa_passed'):raise ValueError('media-worker render QA failed')
-  manifest={'version':'universal-2','subtitle_count':subtitle_count,'output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'display_caption':x['display_caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'media_type':x.get('media_type','photo'),'pixel_verification':x.get('pixel_verification'),'schematic_verification':x.get('schematic_verification'),'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True, 'all_images_pixel_checked':all(x.get('pixel_verification',{}).get('passed') for x in visual_rows),'all_images_photographically_screened':all(x.get('pixel_verification',{}).get('photographic_screen',{}).get('passed') for x in visual_rows),'all_visuals_verified':all(x.get('schematic_verification',{}).get('passed') if x.get('media_type')=='diagram' else x['pixel_verification']['passed'] and x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'schematic_shots':sum(x.get('media_type')=='diagram' for x in visual_rows),'scene_plan_version':'source-linked-v3','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
+  manifest={'version':'universal-2','subtitle_count':subtitle_count,'output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'width':x.get('width'),'height':x.get('height'),'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'display_caption':x['display_caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'media_type':x.get('media_type','photo'),'pixel_verification':x.get('pixel_verification'),'schematic_verification':x.get('schematic_verification'),'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True, 'all_images_pixel_checked':all(x.get('pixel_verification',{}).get('passed') for x in visual_rows),'all_images_photographically_screened':all(x.get('pixel_verification',{}).get('photographic_screen',{}).get('passed') for x in visual_rows),'all_visuals_verified':all(x.get('schematic_verification',{}).get('passed') if x.get('media_type')=='diagram' else x['pixel_verification']['passed'] and x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'schematic_shots':sum(x.get('media_type')=='diagram' for x in visual_rows),'scene_plan_version':'source-linked-v3','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
   (RENDER/jid/'universal-manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
   shutil.rmtree(VISUAL/jid,ignore_errors=True);shutil.rmtree(VOICE/jid,ignore_errors=True);shutil.rmtree(ROOT/'tmp'/jid,ignore_errors=True)
   update(jid,status='ready',stage='review',progress=100,message='MP4 ready for review; listening approval pending',manifest=json.dumps(manifest,ensure_ascii=False),error=None)
@@ -3892,18 +3915,32 @@ class Handler(BaseHTTPRequestHandler):
   if not self.auth():return
   p=self.route()
   if p in ('/','/index.html'):
-   b=HTML.encode();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
+   b=HTML.encode();self.send_response(200);self.send_header('Content-Type','text/html; charset=utf-8');self.send_header('Cache-Control','no-cache');self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b);return
   if p=='/api/provider-status':
    force=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('refresh',['0'])[0]=='1'
    return self.json_out(200,google_connection_status(force=force))
+  api=sys.modules[__name__]
+  if p=='/api/batches':
+   with connect() as db:items=production.summaries(db)
+   return self.json_out(200,{'batches':items})
+  match=re.fullmatch(r'/api/batches/([0-9a-fA-F-]{36})(/archive)?',p)
+  if match:
+   bid=safe_id(match[1])
+   if not bid:return self.json_out(404,{'error':'Batch not found'})
+   try:
+    info=production.detail(api,bid)
+    if match[2]:return production.archive(api,self,info)
+    return self.json_out(200,info)
+   except production.Problem as error:return self.json_out(error.http,{'error':error.reason,'code':error.code})
   if p=='/api/jobs':
    view=urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query).get('view',['user'])[0]
    filters={'user':"origin='user' AND status!='expired'",'examples':"origin='test' AND status='ready' AND review_status!='changes_requested' AND json_extract(manifest,'$.narration.engine')='Google Cloud Text-to-Speech'",'tests':"origin='test'"}
    if view not in filters:return self.json_out(400,{'error':'unknown job view'})
-   with connect() as c:rows=c.execute('SELECT id FROM jobs WHERE '+filters[view]+' ORDER BY created_at DESC LIMIT 50').fetchall()
-   jobs=[public_job(get_job(row['id'])) for row in rows]
-   for job in jobs:
-    if job['manifest']:job['manifest']={key:job['manifest'][key] for key in ('script','sources','resolved_topic','resolved_entity_id','input_needed','input_reason','output_license','subtitle_count') if key in job['manifest']}
+   with connect() as c:
+    c.execute('BEGIN')
+    positions=production.queue_positions(c)
+    rows=c.execute('SELECT * FROM jobs WHERE '+filters[view]+' ORDER BY created_at DESC,rowid DESC LIMIT 50')
+    jobs=[production.compact(api,row,positions) for row in rows]
    return self.json_out(200,{'jobs':jobs,'view':view})
   m=re.fullmatch(r'/api/jobs/([0-9a-fA-F-]{36})(?:/(video|manifest|credits|captions))?',p)
   if m:
@@ -3947,27 +3984,11 @@ class Handler(BaseHTTPRequestHandler):
   p=self.route()
   try:b=self.body()
   except Exception as e:return self.json_out(400,{'error':str(e)})
-  if p=='/api/jobs':
-   topic=re.sub(r'\s+',' ',str(b.get('topic') or '')).strip();lang=str(b.get('language') or '')
-   try:duration=int(b.get('duration_s'))
-   except Exception:duration=0
-   if len(topic)<3 or len(topic)>180:return self.json_out(400,{'error':'topic must contain 3–180 characters'})
-   if lang not in LANGS:return self.json_out(400,{'error':'language must be en, pl, ru or uk'})
-   if duration not in DURATIONS:return self.json_out(400,{'error':'duration must be 15, 30, 45 or 60 seconds'})
-   connection=google_connection_status()
-   if not connection['ready']:return self.json_out(503,{'error':connection['message'],'code':connection['code']})
-   cleanup()
-   if shutil.disk_usage(DATA).free<DISK_RESERVE_BYTES:return self.json_out(507,{'error':'Less than 2 GB free disk space; no new job was created'})
-   jid=str(uuid.uuid4());ts=now()
-   origin='test' if b.get('origin')=='test' else 'user'
-   with connect() as c:
-    # Browser double submits and slow connections must not create parallel
-    # claims on the monthly quota. Only in-flight identical jobs are joined.
-    c.execute('BEGIN IMMEDIATE')
-    active=c.execute("SELECT id,status FROM jobs WHERE status IN ('queued','running') AND topic=? AND language=? AND duration_s=? AND origin=?",(topic,lang,duration,origin)).fetchone()
-    if active:return self.json_out(202,{'id':active['id'],'status':active['status'],'existing':True})
-    c.execute('INSERT INTO jobs(id,created_at,updated_at,topic,language,duration_s,status,stage,progress,message,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(jid,ts,ts,topic,lang,duration,'queued','queued',0,'Waiting for the single worker',origin))
-   POOL.submit(execute_job,jid);return self.json_out(202,{'id':jid,'status':'queued'})
+  if p in {'/api/jobs','/api/batches'}:
+   try:result=production.enqueue(sys.modules[__name__],b,p=='/api/batches')
+   except production.Problem as error:return self.json_out(error.http,{'error':error.reason,'code':error.code})
+   except sqlite3.Error:return self.json_out(503,{'error':'Queue temporarily unavailable'})
+   return self.json_out(202,result)
   m=re.fullmatch(r'/api/jobs/([0-9a-fA-F-]{36})/subject',p)
   if m:
    jid=safe_id(m.group(1));j=get_job(jid) if jid else None
@@ -3993,4 +4014,5 @@ if __name__=='__main__':
   run_job(jid)
  else:
   init_db();cleanup()
+  threading.Thread(target=production.consume,args=(sys.modules[__name__],),daemon=True,name="studio-worker").start()
   ThreadingHTTPServer(('0.0.0.0',3000),Handler).serve_forever()

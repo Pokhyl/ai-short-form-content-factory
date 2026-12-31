@@ -63,6 +63,7 @@ try:
   context=browser.new_context(viewport={'width':1440,'height':1000})
   page=context.new_page();page.on('pageerror',lambda error:receipt['page_errors'].append(str(error)))
   response=page.goto(args.base_url,wait_until='networkidle');assert response.status==200,response.status
+  page.click('#singleMode')
   page.wait_for_selector('#new input[name="topic"]')
   page.wait_for_function('document.querySelector("#new button").disabled===false',timeout=30000)
   page.wait_for_function('document.querySelector("#jobs").textContent.trim().length>0')

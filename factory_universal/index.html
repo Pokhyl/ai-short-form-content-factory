@@ -5,152 +5,670 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Video Studio · Universal Video Factory</title>
 <style>
-:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#0a1019;color:#f1f5fa;--muted:#a8b7c8;--line:#2b3848;--accent:#82e2d4}
+:root{color-scheme:dark;--bg:#0b1017;--card:#151e2a;--line:#2c3949;--soft:#aabed2;--ink:#f3f7fc;--mint:#87ecce;background:var(--bg);color:var(--ink);font:16px/1.48 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 *{box-sizing:border-box}
-body{max-width:1120px;padding:32px 28px 80px;margin:auto}
-header,.toolbar,.meta,.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-header{padding-bottom:20px;justify-content:space-between;border-bottom:1px solid var(--line)}
-.brand{font-weight:680;letter-spacing:-.4px;font-size:19px;display:flex;align-items:center;gap:10px}
-.brand svg{color:var(--accent)}
-.format{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
-h1{font-size:clamp(28px,4vw,40px);font-weight:660;letter-spacing:-1.3px;margin:32px 0 2px}
-p{color:var(--muted);margin:8px 0}
-a{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}
-label{display:grid;gap:7px;min-width:0;font-size:14px;font-weight:560}
-input,select,button{font:inherit;font-size:16px;min-width:0;border-radius:9px;padding:12px 14px;border:1px solid #3b4b60;background:#101b29;color:inherit}
-input,select{width:100%;height:50px}
-button{cursor:pointer;background:var(--accent);color:#082522;border:0;font-weight:680;min-height:44px}
-button:disabled{opacity:.55;cursor:progress}button:hover:not(:disabled){filter:brightness(1.11)}
-button.secondary{color:#dce7f3;background:#233245;padding:8px 14px;font-weight:540;font-size:14px}
-:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-form{display:grid;grid-template-columns:minmax(200px,1fr) 155px 108px auto;gap:12px;align-items:end;margin:25px 0 12px}
-form button{height:50px}
-.terms{font-size:13px}
-.toolbar{margin-top:42px;border-top:1px solid var(--line);padding:24px 0 4px;align-items:center}
-.toolbar label{display:flex;align-items:center;gap:12px}
-.toolbar select{height:44px;width:auto;padding-block:6px}
-.toolbar button{margin-left:auto}
-.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:18px;margin-top:16px}
-.job{background:#121c2a;border:1px solid var(--line);border-radius:16px;min-width:0;padding:20px;overflow-wrap:anywhere}
-.job h2{font-size:21px;line-height:1.28;margin:14px 0;letter-spacing:-.45px}
-.job video{display:block;width:100%;height:auto;max-height:min(65vh,640px);aspect-ratio:9/11;background:#070c12;border-radius:10px;margin:16px auto}
-.meta{color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.3px;gap:10px}
-.pill{display:inline-block;border-radius:6px;padding:4px 9px;background:#233349;font-size:12px}
-.job[data-state=ready] .state{color:#97e6d3;background:#103736}
-.job[data-state=failed] .state,.error{color:#ffb1a6}
-.job[data-state=needs_input] .state,.warn{color:#ffcf80}
-.actions{font-size:14px;gap:10px 16px;margin:14px 0}
-.actions a:first-child{font-weight:700}
-.job summary{cursor:pointer;padding:7px 0;font-weight:550;font-size:14px}
-.job details{border-top:1px solid var(--line);margin:10px 0 0;padding-top:5px}
-.job details p,.job>p{font-size:15px}
-.bar{height:6px;background:#283653;border-radius:5px;overflow:hidden;margin:16px 0}
-.bar span{display:block;height:100%;background:var(--accent)}
-#status:not(:empty),#providerStatus:not(:empty){margin-top:16px;padding:12px;background:#1f2c3c;border-radius:10px}
-#status:empty,#providerStatus:empty{display:none}
-@media(max-width:790px){form{grid-template-columns:1fr 1fr}.grid{grid-template-columns:minmax(0,1fr)}form label:first-child,form button{grid-column:1/-1}body{padding:18px 16px 50px}.job{padding:16px}.format{font-size:12px}.toolbar{margin-top:24px}.toolbar label{font-size:0;gap:0}h1{margin-top:20px}}
+body{margin:auto;max-width:1080px;padding:0 16px 70px}
+[hidden],#status:empty,#providerStatus:empty,#feedback:empty{display:none!important}
+a{color:var(--mint);text-underline-offset:3px;overflow-wrap:anywhere}
+button,select,input{font:inherit;color:inherit;min-width:0;border:1px solid #405165;border-radius:11px;padding:10px 12px;min-height:44px;background:#0d1620}
+input,select{width:100%;height:49px}
+input::placeholder{color:#8fa4ba}
+button,select,summary{cursor:pointer}
+button{color:#daebfb;background:#202e40;border-color:transparent;font-size:14px;font-weight:600}
+button:disabled{opacity:.55;cursor:default}
+button:not(:disabled):hover,.actions a:hover{filter:brightness(1.15)}
+:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+header,.brand,.toolbar,.meta,.buttons,.language,.titleRow,.format,.heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.toolbar,.titleRow,.heading{justify-content:space-between}
+header{height:66px;margin-bottom:12px}
+.brand{font-size:19px;font-weight:700;letter-spacing:-.7px}
+.brand svg{color:var(--mint)}
+.language{gap:2px;padding:3px;border-radius:10px;border:1px solid var(--line)}
+.language button{font-size:13px;border-radius:7px;min-height:32px;padding:4px 11px;background:transparent;color:var(--soft)}
+.language button[aria-pressed=true]{color:var(--ink);background:#2b3b4e}
+h1,h2,p{margin:0}
+h1{font-size:clamp(23px,3vw,30px);line-height:1.15;letter-spacing:-.8px}
+h2{font-size:20px;letter-spacing:-.45px;line-height:1.28;margin-top:12px}
+p,.format,.meta{color:var(--soft)}
+.format,.meta{font-size:13px;font-variant-numeric:tabular-nums}
+.format{gap:7px}
+.creator,.job{background:var(--card);border-radius:18px;border:1px solid var(--line);padding:16px;min-width:0;overflow-wrap:anywhere}
+.creator{background:linear-gradient(125deg,#162536,#131c29);scroll-margin-top:12px}
+.titleRow{margin-bottom:18px;gap:6px}
+form{display:grid;grid-template-columns:1.15fr 1fr;gap:12px;align-items:end}
+form label:first-child,form button{grid-column:1/-1}
+form label{display:grid;min-width:0;gap:6px;font-size:13px;color:#c1d2e3;font-weight:600}
+form input,form select{font-size:16px;font-weight:400;color:var(--ink)}
+#new button,.actions a:first-child{color:#072821;background:var(--mint);font-weight:700}
+#new button{height:49px;font-size:16px;display:flex;align-items:center;justify-content:center;gap:9px}
+.terms{font-size:12px;line-height:1.5;margin:12px 0 0}
+#feedback,#providerStatus,#status,.error{font-size:14px;color:#ffc2ac}
+#providerStatus,#feedback:not(:empty){margin-top:12px}
+#providerStatus a{display:inline-block;margin:12px 12px 0 0}
+#providerStatus button{margin-top:8px}
+.toolbar{margin:24px 0 14px;gap:4px;flex-wrap:nowrap}
+.toolbar label{min-width:0;max-width:67%}
+.toolbar select{min-height:44px;height:auto;padding:8px 26px 8px 0;font-weight:700;font-size:19px;letter-spacing:-.45px;border:0;background-color:transparent}
+.toolbar button{display:flex;gap:7px;align-items:center;padding:8px 10px}
+.grid{display:grid;gap:16px;align-items:start;grid-template-columns:minmax(0,1fr)}
+.job[data-state=failed],.job[data-state=needs_input],.job[data-state=needs_connection]{background:#161c26}
+.meta{gap:8px 12px}
+.pill{display:inline-flex;align-items:center;background:#253850;color:#b8d7ff;border-radius:7px;padding:4px 9px;font-size:12px;font-weight:650}
+[data-state=ready] .state{color:#a0f4d5;background:#123d37}
+[data-state=failed] .state,[data-state=needs_input] .state,[data-state=needs_connection] .state{color:#ffd69c;background:#453327}
+.job p{font-size:15px;margin-top:10px}
+.job .warn{color:#ffce94}
+.job video{display:block;width:100%;height:auto;max-width:290px;aspect-ratio:9/16;background:#050a11;object-fit:contain;border-radius:12px;margin:16px auto}
+.actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.actions a{display:flex;justify-content:center;align-items:center;background:#223247;text-decoration:none;padding:10px 4px;min-height:44px;border-radius:10px;font-size:14px;text-align:center;font-weight:550;color:#dfedff}
+.buttons{gap:8px;margin-top:12px}
+details{margin-top:12px;border-top:1px solid var(--line)}
+summary{padding:12px 0 7px;font-size:14px;font-weight:600}
+.job details p{margin:6px 0}
+.terms a{white-space:nowrap}
+.providers{display:flex;align-items:center;gap:4px 15px;flex-wrap:wrap;font-size:13px;color:var(--soft);margin-top:5px}
+.providers a{font-weight:600;display:inline-block;padding-block:6px}
+.bar{margin-top:12px;background:#344357;border-radius:12px;overflow:hidden;height:6px}
+.bar span{display:block;height:100%;background:var(--mint);transition:width .3s ease}
+.heading{margin-top:16px;font-size:14px;color:var(--soft)}
+.heading strong{color:var(--mint);font-variant-numeric:tabular-nums}
+#earlier{margin-top:20px}
+#earlier>summary{color:var(--soft);font-size:15px;padding-block:16px}
+#older .job{background:transparent}
+#status:not(:empty){margin:12px 0}
+@media(min-width:650px){
+ body{padding-inline:26px}header{height:82px}.creator,.job{padding:22px}
+ .grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .toolbar{margin-top:30px}
+ .terms{font-size:13px}
+}
+@media(min-width:930px){
+ .creator{padding:26px}.titleRow{margin-bottom:22px}
+ form{grid-template-columns:minmax(220px,1fr) 156px 122px 175px}
+ form label:first-child,form button{grid-column:auto}
+ .job h2{font-size:22px}
+}
+@media(max-width:365px){body{padding-inline:10px}.creator,.job{padding:12px}.toolbar select{font-size:17px;padding-right:14px}.toolbar button{font-size:13px}.format{font-size:12px}.actions a{font-size:13px}}
+.modes{display:flex;align-items:center;gap:4px;padding:4px;border:1px solid var(--line);border-radius:13px;background:#0b141f;margin-bottom:16px}
+.modes button{flex:1;background:transparent;color:var(--soft);border-radius:9px;font-size:15px;min-height:42px;padding:6px;display:flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap}
+.modes button[aria-pressed=true]{background:#263b50;color:var(--ink);box-shadow:0 1px 5px #0003}
+.modes button span+span{font-size:12px;border-radius:6px;padding:2px 6px;background:#163e3c;color:var(--mint)}
+#batchFields{grid-column:1/-1;min-width:0}
+#batchFields .import{position:relative;font-size:14px;color:var(--mint);cursor:pointer;padding:7px;display:inline-block}
+.import input{position:absolute;inset:0;opacity:0;height:100%;width:100%;cursor:pointer}
+.import:focus-within{outline:2px solid var(--mint);border-radius:6px}
+#topics{resize:vertical;min-height:120px;max-height:48vh;font-family:inherit;font-size:16px;line-height:1.55;border:1px solid #405165;border-radius:11px;width:100%;background:#0d1620;padding:12px;color:var(--ink)}
+#topics::placeholder{color:#8fa4ba}
+#batchFields .heading{margin:0 0 4px;color:#c1d2e3}
+#topicCount{font-size:13px;line-height:1.5;color:var(--mint);margin-top:5px}
+#topicCount.bad{color:#ffc2ac}
+#queue{border-radius:18px;border:1px solid var(--line);background:#121c27;margin-top:18px;padding:16px;scroll-margin-top:12px}
+#queue .heading{margin:0}
+#queue h2{color:var(--ink);font-size:19px;margin:0}
+#batchPicker{max-width:100%;width:auto;min-width:135px;height:44px;padding-block:6px;color:#d4e4f2}
+#queueMetrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:16px}
+.metric{display:grid;gap:3px;text-align:center;border-right:1px solid var(--line);font-size:12px;color:var(--soft);line-height:1.25}
+.metric:last-child{border:0}
+.metric b{font-size:23px;font-weight:630;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
+.metric[data-part="ready"] b{color:var(--mint)}.metric[data-part="waiting"] b{color:#b4ceff}
+.metric[data-part="blocked"]:not([data-total="0"]) b{color:#ffc78d}
+#queueLine{font-size:13px;color:var(--soft);margin-top:14px}
+#queueList{list-style:none;padding:0;margin:13px 0 0;max-height:min(350px,48vh);overflow-y:auto;scrollbar-color:#405165 transparent}
+#queueList:empty,#queueLine:empty{display:none}
+#queueList button{width:100%;display:flex;align-items:center;gap:9px;background:none;border:0;border-top:1px solid var(--line);border-radius:0;text-align:left;min-height:46px;color:var(--ink);padding:8px 0}
+#queueList button:hover{background:#1b2b3c}
+#queueList button:focus-visible{outline-offset:-2px}
+#queueList .num{color:var(--soft);font-size:12px;font-variant-numeric:tabular-nums}
+#queueList .topic{font-size:14px;min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#queueList .pill{font-weight:550;font-size:12px;max-width:45%;overflow-wrap:anywhere;white-space:normal}
+#queueList .go{color:var(--soft);font-size:18px}
+#archive{display:inline-flex;align-items:center;gap:8px;text-decoration:none;background:var(--mint);color:#08241c;font-size:14px;border-radius:10px;font-weight:700;min-height:44px;padding:9px 14px}
+#batchActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+#batchActions button{font-size:14px}
+#batchNotice{margin-top:10px;color:#ffc2ac;font-size:14px}
+#batchNotice:empty{display:none}
+#queue .bar{margin-top:8px}
+.job{scroll-margin-top:12px}
+.job:focus{outline:2px solid var(--mint);outline-offset:3px}
+.job .media{font-size:13px}
+@media(min-width:650px){.modes{max-width:410px}.metric{font-size:14px}.metric b{font-size:26px}#queue{padding:22px}#batchPicker{max-width:60%}}
+@media(min-width:930px){form.batch-mode{grid-template-columns:1fr 1fr minmax(200px,1fr)}form.batch-mode button{grid-column:3}#batchFields{grid-column:1/-1}}
+@media(max-width:365px){#queue{padding:12px}.metric{font-size:11px}.modes button{font-size:14px}}
 </style>
 </head>
 <body>
-<header><div class="brand"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect width="17" height="24" x="5" y="2" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 9v10l8-5z" fill="currentColor"/></svg>Video Studio</div><div class="format">1080 × 1920 &nbsp;·&nbsp; 30 fps</div></header>
-<h1>Create a short video</h1>
-<p>Choose a topic, a narration language and a duration. Each MP4 includes captions and source credits.</p>
-<div id="providerStatus" role="status"></div>
-<form id="new">
-<label>Topic<input name="topic" minlength="3" maxlength="180" required placeholder="What should the video explain?"></label>
-<label>Language<select name="language"><option value="en">English</option><option value="pl">Polski</option><option value="ru">Русский</option><option value="uk">Українська</option></select></label>
-<label>Length<select name="duration_s"><option value="15">15 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></label>
-<button disabled>Create MP4</button>
-</form>
-<p class="terms">Studio stops at its free voice limit. Keep the credits when sharing under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
-<div class="toolbar"><label>View<select id="historyView"><option value="user">My videos</option><option value="examples">Examples</option><option value="tests">Test history</option></select></label><button id="refresh" type="button" class="secondary">Refresh</button></div>
+<header>
+ <div class="brand"><svg viewBox="0 0 32 32" width="31" height="31" aria-hidden="true"><rect width="22" height="30" x="5" y="1" rx="6" fill="currentColor"/><path d="M13 10v12l9-6z" fill="#072821"/></svg>Video Studio</div>
+ <div class="language" role="group" aria-label="Interface language"><button type="button" lang="ru" aria-label="Русский" data-ui="ru">RU</button><button type="button" lang="en" aria-label="English" data-ui="en">EN</button></div>
+</header>
+<main>
+<section class="creator" aria-labelledby="createTitle">
+ <div class="titleRow"><h1 id="createTitle" data-ru="Видеофабрика">Video factory</h1><div class="format">1080 × 1920 · 30 fps</div></div>
+ <div class="modes" role="group" id="modes" aria-label="Creation mode">
+  <button type="button" id="singleMode" aria-pressed="true"><span data-ru="Один ролик">Single video</span></button>
+  <button type="button" id="batchMode" aria-pressed="false"><span data-ru="Серия">Batch</span><span>2–20</span></button>
+ </div>
+ <form id="new">
+  <label id="singleField"><span data-ru="Тема">Topic</span><input name="topic" required minlength="3" maxlength="180" placeholder="What should the video explain?"></label>
+  <div id="batchFields" hidden>
+   <div class="heading">
+    <label for="topics" data-ru="Одна тема на строку">One topic per line</label>
+    <label class="import"><span data-ru="Открыть .txt">Import .txt</span><input type="file" id="importTopics" accept=".txt,text/plain"></label>
+   </div>
+   <textarea name="topics" id="topics" rows="4" disabled aria-describedby="topicCount"></textarea>
+   <p id="topicCount" aria-live="polite"></p>
+  </div>
+  <label><span data-ru="Язык озвучки">Narration</span><select name="language"><option value="en">English</option><option value="pl">Polski</option><option value="ru">Русский</option><option value="uk">Українська</option></select></label>
+  <label><span data-ru="Длительность">Duration</span><select name="duration_s"><option value="15" data-ru="15 с">15 s</option><option value="30" data-ru="30 с">30 s</option><option value="45" data-ru="45 с">45 s</option><option value="60" data-ru="60 с">60 s</option></select></label>
+  <button type="submit" disabled><svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16"><path d="M3 2v12l11-6Z" fill="currentColor"/></svg><span data-ru="Создать MP4">Create MP4</span></button>
+ </form>
+ <div id="feedback" role="status"></div>
+ <div id="providerStatus" role="status"></div>
+ <p class="terms">
+  <span data-ru="Озвучка только в рамках бесплатной квоты. Оригинальные материалы студии">Studio stops at its free voice limit. Original Studio contributions</span> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-SA 4.0</a>.
+  <span data-ru="Для фотографий действуют собственные лицензии. При публикации сохрани сведения об авторах.">Photos keep their own licenses. Retain the credits when sharing.</span>
+ </p>
+ <div class="providers"><span data-ru="Источники фото">Photo providers</span><a href="https://commons.wikimedia.org/" target="_blank" rel="noopener noreferrer">Wikimedia Commons ↗</a><a href="https://www.pexels.com/" target="_blank" rel="noopener noreferrer">Pexels ↗</a><a href="https://pixabay.com/" target="_blank" rel="noopener noreferrer">Pixabay ↗</a></div>
+</section>
+<section id="queue" aria-labelledby="queueTitle">
+ <div class="heading">
+  <h2 id="queueTitle" data-ru="Очередь">Production queue</h2>
+  <select id="batchPicker" aria-label="Batch history"><option value="">All videos</option></select>
+ </div>
+ <div id="queueMetrics" aria-live="polite"></div>
+ <p id="queueLine"></p>
+ <div class="bar" id="batchBar" hidden><span></span></div>
+ <div id="batchActions" hidden>
+  <a id="archive" download hidden data-ru="Скачать готовые видео в ZIP">Download ZIP of ready videos</a>
+  <button type="button" id="showAll" data-ru="Все видео">All videos</button>
+ </div>
+ <p id="batchNotice" role="status"></p>
+ <ol id="queueList"></ol>
+</section>
+<div class="toolbar">
+ <label><select id="historyView" aria-label="Video list"><option value="user" data-ru="Мои видео">My videos</option><option value="examples" data-ru="Примеры">Examples</option><option value="tests" data-ru="Тесты">Test history</option></select></label>
+ <button id="refresh" type="button"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 8a6.5 6.5 0 1 0 0 5M16 3v5h-5"/></svg><span data-ru="Обновить">Refresh</span></button>
+</div>
 <div id="status" role="status"></div>
-<div id="jobs" class="grid"></div>
+<div id="history">
+ <div id="jobs" class="grid"></div>
+ <details id="earlier" hidden><summary></summary><div id="older" class="grid"></div></details>
+</div>
+</main>
 <script>
-var base=location.pathname.replace(/\/$/,'');if(base==='/')base='';
-var requestNo=0,lastFetch=0,hasActiveJobs=false,voiceAvailable=false,providerCheckRunning=false,submitting=false;
-var list=document.getElementById('jobs'),view=document.getElementById('historyView'),statusBox=document.getElementById('status');
-function esc(value){return String(value||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-async function api(path,options){var response=await fetch(base+path,options||{});var data=await response.json();if(!response.ok)throw Error(data.error||response.status);return data}
-function cardHTML(j){
- var m=j.manifest||{}, video='',root=base+'/api/jobs/'+j.id;
- if(j.status==='ready'){
-  video='<video controls playsinline preload="none" src="'+root+'/video"></video><div class="actions"><a href="'+root+'/video" download>Download MP4</a>';
-  if(m.subtitle_count)video+='<a href="'+root+'/captions" download>Subtitles (SRT)</a>';
-  if(m.output_license)video+='<a href="'+root+'/credits" download>Credits</a>';
-  video+='<a href="'+root+'/manifest">Media audit</a></div>';
- }
- var script=m.script?'<details><summary>Script and cited sources</summary><p>'+esc(m.script)+'</p><div class="sources">'+(m.sources||[]).map(function(source){return '<p><a target="_blank" rel="noreferrer" href="'+esc(source.url)+'">'+esc(source.title)+'</a></p>'}).join('')+'</div></details>':'';
- var summary=j.message||'';
- if(j.status==='failed'){
-  if(/\bHTTP 429\b/i.test(j.error||''))summary='The source service temporarily limited requests (HTTP 429). Try again later.';
-  else if(/three distinct natural narration texts did not fit/i.test(j.error||''))summary='The recorded narration could not fit the requested duration.';
-  else if(/free (monthly )?voice/i.test(j.error||''))summary='The free voice budget is unavailable or exhausted. No paid fallback was used.';
-  else if(/Wikimedia API unavailable|cirrussearch/i.test(j.error||''))summary='Wikimedia search is temporarily unavailable. Try again later.';
-  else if(/narration.*(?:short|duration|budget)|speaking budget|correction range/i.test(j.error||''))summary='The script did not fit this length. Try a shorter video or a broader topic.';
-  else if(/alignment|aligning|whisper/i.test(j.error||''))summary='Speech and captions could not be matched reliably.';
-  else if(/visual|photo|illustrat|scene planning|scene-matched/i.test(j.error||'')||j.message.includes('visual'))summary='Too few verified images matched the script. Try a shorter length or specify the subject.';
-  else if(/runtime limit/i.test(j.error||''))summary='Video creation reached its 15-minute limit.';
-  else summary=j.message.indexOf('research')>=0?'Could not prepare a complete script from the sources.':j.message.indexOf('visual')>=0?'Could not find enough suitable images.':'Video creation failed.';
- }
- var error=j.error?'<details><summary class="error">Error details</summary><p class="error">'+esc(j.error)+'</p></details>':'';
- var review=j.status==='ready'?'<p><span class="pill">Review: '+esc(j.review_status)+'</span> <button class="secondary" data-action="approved" data-id="'+j.id+'">Approve</button> <button class="secondary" data-action="changes_requested" data-id="'+j.id+'">Request changes</button></p>':'';
- if(j.status==='ready'&&m.resolved_entity_id){review+='<p><button class="secondary" data-action="wrong_subject" data-id="'+j.id+'">Wrong subject</button></p>';}
- var resolved=m.resolved_topic&&m.resolved_topic!==j.topic?'<p>Source topic: '+esc(m.resolved_topic)+'</p>':'';
- if(j.status==='needs_input'){script=(m.input_needed&&m.input_needed!==summary?'<p>'+esc(m.input_needed)+'</p>':'')+'<div class="sources">'+(m.sources||[]).map(function(source){return '<p>Matched source: <a target="_blank" rel="noreferrer" href="'+esc(source.url)+'">'+esc(source.title)+'</a></p>'}).join('')+'</div>';review='<p><button class="secondary" data-action="clarify" data-id="'+j.id+'">Clarify topic</button></p>';}
- var active=['queued','running'].includes(j.status);
- var state=({needs_input:'Needs context',needs_connection:'Voice disconnected',ready:'Ready',failed:'Stopped',running:'In progress',queued:'Queued'})[j.status]||j.status;
- var progress=active?'<div class="bar"><span style="width:'+Number(j.progress)+'%"></span></div>':'';
- var reuse=!active&&j.status!=='needs_input'?'<button class="secondary" data-action="clarify" data-id="'+j.id+'">Use these settings</button>':'';
- var note=j.subject_warning?'<p class="warn">'+esc(j.subject_warning)+'</p>':'';
- return '<article class="job" data-job-id="'+j.id+'" data-topic="'+esc(j.topic)+'" data-language="'+esc(j.language)+'" data-duration="'+j.duration_s+'" data-origin="'+esc(j.origin)+'" data-state="'+esc(j.status)+'">'+
-  '<div class="meta"><span class="pill state">'+esc(state)+'</span>'+esc(j.language.toUpperCase())+' · '+j.duration_s+' s · '+esc(new Date(j.created_at).toLocaleDateString())+'</div>'+
-  '<h2>'+esc(j.topic)+'</h2>'+note+(j.status==='ready'?'':'<p>'+esc(summary)+'</p>')+progress+resolved+error+video+script+review+reuse+'</article>';
+'use strict';
+const base=location.pathname.replace(/\/$/,'');
+const byId=id=>document.getElementById(id);
+const form=byId('new'), fields=form.elements, submit=form.querySelector('button');
+const view=byId('historyView'), list=byId('jobs'), earlier=byId('earlier');
+const feedback=byId('feedback'), statusBox=byId('status');
+let requestNo=0,lastFetch=0,hasActiveJobs=false,providerCheckRunning=false,submitting=false;
+let provider=null, currentJobs=null;
+function remember(key,value){
+ try{localStorage.setItem('studio.'+key,value)}catch{}
 }
-function patchCards(jobs){
- var ids=new Set(jobs.map(function(job){return job.id}));
- Array.from(list.children).forEach(function(node){if(!ids.has(node.dataset.jobId))node.remove()});
- jobs.forEach(function(job,index){
-  var signature=JSON.stringify(job),card=list.querySelector('[data-job-id="'+job.id+'"]');
-  if(!card||card.dataset.signature!==signature){var template=document.createElement('template');template.innerHTML=cardHTML(job);var next=template.content.firstElementChild;next.dataset.signature=signature;if(card)card.replaceWith(next);card=next;}
-  if(list.children[index]!==card)list.insertBefore(card,list.children[index]||null);
+function read(key){
+ try{return localStorage.getItem('studio.'+key)}catch{return null}
+}
+function saveOptions(){
+ remember('language',fields.language.value);
+ remember('duration',fields.duration_s.value);
+}
+function restore(select,value){
+ if(Array.from(select.options).some(option=>option.value===value))select.value=value;
+}
+let ui=read('ui')||(/^ru\b/i.test(navigator.language)?'ru':'en');
+const tr=(en,ru)=>ui==='ru'?ru:en;
+let batchMode=false,pendingBatch=null,batches=[],batchRequest=0,batchReceipt='';
+let batchId=hashBatch(),lastBatch=null,workJobs=null;
+const batchPicker=byId('batchPicker'),topicsField=byId('topics');
+function hashBatch(){
+ const match=/^#batch=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(location.hash);
+ return match?match[1]:'';
+}
+function parseTopics(){
+ const topics=[],bad=[],seen=new Set();
+ let duplicates=0;
+ topicsField.value.split(/\r\n?|\n/).forEach((raw,i)=>{
+  const topic=raw.trim().replace(/\s+/g,' ').normalize('NFC');
+  if(!topic)return;
+  const key=topic.toLowerCase();
+  if(seen.has(key)){duplicates++;return}
+  seen.add(key);
+  const size=Array.from(topic).length;
+  if(size<3||size>180||/[\x00-\x1f\ud800-\udfff]/u.test(topic))bad.push(i+1);
+  topics.push(topic);
  });
- if(!jobs.length){list.innerHTML='<p>No videos in this view.</p>';}
+ let error='';
+ if(bad.length)error=tr('Use 3–180 characters on lines ','От 3 до 180 символов в строках ')+bad.slice(0,8).join(', ');
+ else if(topics.length<2||topics.length>20)error=tr('Enter 2–20 different topics.','Добавь от 2 до 20 разных тем.');
+ return {topics,duplicates,error};
+}
+function previewBatch(){
+ const {topics,duplicates,error}=parseTopics();
+ const count=byId('topicCount');
+ count.textContent=tr('Unique topics · ','Тем без повторов · ')+topics.length+' / 20';
+ if(duplicates)count.textContent+=tr(' · Duplicates skipped · ',' · Пропущено повторов · ')+duplicates;
+ if(error&&topics.length)count.textContent+=' · '+error;
+ count.classList.toggle('bad',!!error&&topics.length>0);
+ topicsField.setAttribute('aria-invalid',String(!!error&&topics.length>0));
+ submit.querySelector('span').textContent=batchMode?tr('Start batch','Запустить серию'):tr('Create MP4','Создать MP4');
+}
+function setMode(multiple){
+ batchMode=multiple;
+ byId('batchMode').setAttribute('aria-pressed',String(multiple));
+ byId('singleMode').setAttribute('aria-pressed',String(!multiple));
+ byId('singleField').hidden=multiple;
+ byId('batchFields').hidden=!multiple;
+ fields.topic.disabled=multiple;
+ topicsField.disabled=!multiple;
+ form.classList.toggle('batch-mode',multiple);
+ feedback.textContent='';
+ previewBatch();
+}
+byId('singleMode').onclick=()=>setMode(false);
+byId('batchMode').onclick=()=>setMode(true);
+topicsField.addEventListener('input',()=>{feedback.textContent='';previewBatch()});
+byId('importTopics').onchange=async event=>{
+ const input=event.target,file=input.files[0];
+ if(!file)return;
+ try{
+  if(file.size>100000)throw Error();
+  const contents=new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer());
+  topicsField.value=[topicsField.value.trim(),contents.trim()].filter(Boolean).join('\n');
+  feedback.textContent='';previewBatch();
+ }catch{
+  feedback.textContent=tr('Choose a UTF-8 text file under 100 KB.','Выбери текстовый файл UTF-8 до 100 КБ.');
+ }finally{input.value=''}
+};
+function updatePicker(){
+ const choices=[new Option(batchId?tr('All videos','Все видео'):tr('Batch history','История серий'),'')];
+ for(const item of batches){
+  const time=new Date(item.created_at).toLocaleString(ui,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const name=String(item.first_topic||tr('Batch','Серия'));
+  choices.push(new Option(time+' · '+item.ready_count+'/'+item.total+' · '+name.slice(0,40)+(name.length>40?'…':''),item.id));
+ }
+ if(batchId&&!batches.some(b=>b.id===batchId))choices.push(new Option(tr('Selected batch','Выбранная серия'),batchId));
+ // Keep a mobile picker open across polling if its contents did not change.
+ const signature=JSON.stringify(choices.map(o=>[o.value,o.text]));
+ if(batchPicker._signature!==signature){
+  batchPicker.replaceChildren(...choices);
+  batchPicker._signature=signature;
+ }
+ batchPicker.value=batchId;
+}
+async function loadBatches(){
+ const serial=++batchRequest;
+ try{
+  const response=await api('/api/batches');
+  if(serial!==batchRequest)return;
+  batches=response.batches||[];
+  byId('batchNotice').textContent=batchReceipt;
+  updatePicker();
+ }catch{
+  if(serial===batchRequest)byId('batchNotice').textContent=tr('Could not load batch history. Refresh to try again.','Не удалось загрузить список серий. Обнови страницу.');
+ }
+}
+function queueState(job){
+ const labels={needs_input:tr('Needs context','Уточни тему'),needs_connection:tr('Voice offline','Нет озвучки'),ready:tr('Ready','Готово'),failed:tr('Stopped','Остановлено'),running:tr('In progress','В работе'),queued:tr('Queued','В очереди'),expired:tr('Expired','Срок истёк')};
+ const position=job.status==='queued'&&job.queue_position>0?' · №'+Number(job.queue_position):'';
+ return (labels[job.status]||job.status)+position;
+}
+function isActive(j){return ['queued','running'].includes(j.status)}
+function showQueue(){
+ updatePicker();
+ const jobs=batchId?lastBatch?.jobs:workJobs;
+ byId('batchActions').hidden=!batchId;
+ byId('batchBar').hidden=!batchId||!jobs;
+ byId('archive').hidden=!batchId||!lastBatch?.ready_count;
+ if(batchId)byId('archive').href=base+'/api/batches/'+encodeURIComponent(batchId)+'/archive';
+ const waiting=jobs?.filter(j=>j.status==='queued').length;
+ const running=jobs?.filter(j=>j.status==='running').length;
+ const ready=batchId?lastBatch?.ready_count:jobs?.filter(j=>j.status==='ready').length;
+ const blocked=batchId?lastBatch?.failed_count:jobs?.filter(j=>!isActive(j)&&j.status!=='ready').length;
+ const metrics=[['running',running,tr('Running','В работе')],['waiting',waiting,tr('Queued','В очереди')],['ready',ready,tr('Ready','Готово')],['blocked',blocked,tr('No video','Без видео')]];
+ const markup=metrics.map(([kind,count,label])=>'<div class="metric" data-part="'+kind+'" data-total="'+Number(count||0)+'"><b>'+esc(count??'—')+'</b><span>'+label+'</span></div>').join('');
+ const metricsBox=byId('queueMetrics');
+ if(markup!==metricsBox._signature){metricsBox.innerHTML=markup;metricsBox._signature=markup}
+ const line=byId('queueLine');
+ if(!jobs)line.textContent=tr('Loading queue…','Загружаем очередь…');
+ else if(batchId){
+  const summary=lastBatch.active_count?tr('Batch in progress','Серия в работе'):tr('Batch finished','Серия завершена');
+  line.textContent=summary+tr(' · ready ',' · готово ')+ready+tr(' of ',' из ')+lastBatch.total;
+  byId('batchBar').firstElementChild.style.width=(100*ready/Math.max(1,lastBatch.total))+'%';
+ }else line.textContent=jobs.length?tr('Recent requests · ','Последние запросы · ')+jobs.length:tr('No requests yet.','Пока нет запросов.');
+ const rows=batchId?(jobs||[]):(jobs||[]).filter(isActive).sort((a,b)=>(a.queue_position??Infinity)-(b.queue_position??Infinity));
+ const entries=rows.map((job,index)=>{
+  const text=queueState(job)+(job.status==='running'?' · '+Number(job.progress||0)+'%':'');
+  return '<li><button type="button" data-jump="'+esc(job.id)+'" data-state="'+esc(job.status)+'"><span class="num">'+String(index+1).padStart(2,'0')+'</span><span class="topic">'+esc(job.topic)+'</span><span class="pill state">'+esc(text)+'</span><span class="go" aria-hidden="true">↓</span></button></li>';
+ }).join('');
+ const rowsBox=byId('queueList');
+ if(entries!==rowsBox._signature){rowsBox.innerHTML=entries;rowsBox._signature=entries}
+}
+function selectBatch(id,updateHash=true){
+ batchId=id;lastBatch=null;currentJobs=null;batchReceipt='';
+ byId('batchNotice').textContent='';
+ if(updateHash){
+  const hash=id?'#batch='+id:'';
+  if(hash!==location.hash)history.replaceState(null,'',location.pathname+location.search+hash);
+ }
+ earlier.open=false;showQueue();
+}
+async function openBatch(id,updateHash=true){
+ view.value='user';
+ selectBatch(id,updateHash);
+ await draw();
+}
+batchPicker.onchange=()=>openBatch(batchPicker.value);
+byId('showAll').onclick=()=>openBatch('');
+window.addEventListener('hashchange',()=>openBatch(hashBatch(),false));
+byId('queueList').onclick=async event=>{
+ const button=event.target.closest('button[data-jump]');
+ if(!button)return;
+ const id=button.dataset.jump;
+ if(view.value!=='user')await openBatch('');
+ const article=document.getElementById('job-'+id);
+ if(!article)return;
+ if(earlier.contains(article))earlier.open=true;
+ article.focus({preventScroll:true});article.scrollIntoView({block:'start'});
+};
+
+function localize(){
+ document.documentElement.lang=ui;
+ document.querySelectorAll('[data-ru]').forEach(node=>{
+  if(!node.dataset.en)node.dataset.en=node.textContent;
+  node.textContent=tr(node.dataset.en,node.dataset.ru);
+ });
+ document.querySelectorAll('[data-ui]').forEach(button=>button.setAttribute('aria-pressed',String(ui===button.dataset.ui)));
+ view.setAttribute('aria-label',tr('Video list','Список видео'));
+ fields.topic.placeholder=tr('What should the video explain?','О чём рассказать в ролике?');
+ byId('modes').setAttribute('aria-label',tr('Creation mode','Режим создания'));
+ batchPicker.setAttribute('aria-label',tr('Batch history','История серий'));
+ topicsField.placeholder=tr('How do neutron stars form?\nWhat causes eclipses?\nHow do galaxies collide?','Как образуются нейтронные звёзды?\nПочему происходят затмения?\nКак сталкиваются галактики?');
+ previewBatch();showQueue();
+ if(currentJobs)showJobs(currentJobs);
+ if(provider)showProvider();
+}
+document.querySelectorAll('[data-ui]').forEach(button=>button.addEventListener('click',()=>{
+ ui=button.dataset.ui;remember('ui',ui);localize();
+}));
+restore(fields.language,read('language')||ui);
+restore(fields.duration_s,read('duration'));
+form.addEventListener('change',saveOptions);
+function esc(value){return String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+async function api(path,options){
+ const response=await fetch(base+path,options);
+ const data=await response.json().catch(error=>{
+  if(response.ok)throw error;
+  return {};
+ });
+ if(!response.ok)throw Object.assign(Error(data.error||response.status),{status:response.status,code:data.code});
+ return data;
+}
+function jobMessage(j){
+ const issue=j.error||'', attached=j.manifest||{};
+ if(j.status==='needs_connection'){
+  if(provider?.ready)return tr('The connection is back. Use these settings to start a new video.','Связь с Google восстановлена. Перенеси запрос в форму, чтобы создать видео.');
+  return tr('Check the Google connection above.','Проверь подключение Google в форме выше.');
+ }
+ if(j.status==='needs_input'){
+  if(attached.input_reason==='source_language_unavailable')return tr(j.message,'Для этой темы нет подходящего источника на выбранном языке. Попробуй другой язык.');
+  if(attached.input_reason==='source_scope_unavailable')return tr(j.message,'В источниках мало фактов для такого сценария. Уточни тему или выбери более короткий ролик.');
+  return tr(j.message,'Уточни название темы, место или событие, чтобы найти подходящий источник.');
+ }
+ if(j.status==='failed'){
+  if(/\bHTTP 429\b/i.test(issue))return tr('The source service temporarily limited requests (HTTP 429). Try again later.','Источник временно ограничил запросы (HTTP 429). Повтори позже.');
+  if(/free (monthly )?voice/i.test(issue))return tr('The free voice budget is unavailable or exhausted. No paid fallback was used.','Бесплатная квота озвучки недоступна или исчерпана. Платная озвучка не запускалась.');
+  if(/Wikimedia API unavailable|cirrussearch|HTTP 503/i.test(issue))return tr('A source service is temporarily unavailable. Try again later.','Источник временно недоступен. Повтори позже.');
+  if(/runtime limit/i.test(issue))return tr('Video creation reached its 15-minute limit.','Создание ролика заняло больше 15 минут.');
+  if(/three distinct natural narration|narration.*(?:short|duration|budget)|speaking budget|correction range/i.test(issue))return tr('The narration did not fit this length. Adjust the duration.','Не удалось уместить озвучку в заданное время. Измени длительность.');
+  if(/alignment|aligning|whisper/i.test(issue))return tr('Speech and captions could not be matched reliably.','Не удалось точно совместить субтитры с голосом.');
+  if(/visual|photo|illustrat|scene planning|scene-matched/i.test(issue)||j.stage==='visuals')return tr('Too few verified images matched this script. You can edit the topic or change the duration.','Для этого сценария не хватило проверенных изображений. Можно уточнить тему или изменить длительность.');
+  if(j.stage==='research')return tr('Could not prepare a complete script from the sources.','Не удалось составить сценарий по найденным источникам.');
+  return tr('Video creation stopped. Check the details below.','Создание видео остановилось. Подробности ниже.');
+ }
+ const prepared=/^Prepared (\d+) of (\d+) unique photos/.exec(j.message);
+ if(prepared)return tr('Images checked · ','Проверено изображений · ')+prepared[1]+' / '+prepared[2];
+ if(j.stage==='visuals'&&/delayed retry/.test(j.message))return tr('Waiting for the image service','Ждём ответа от сервиса изображений');
+ const stage={queued:'В очереди',research:'Проверяем источники',visuals:'Подбираем изображения',voice:'Записываем озвучку',alignment:'Синхронизируем субтитры',render:'Собираем и проверяем MP4',expired:'Срок хранения истёк'};
+ return tr(j.message,stage[j.stage]||j.message);
+}
+function cardHTML(j){
+ const m=j.manifest||{}, ready=j.status==='ready', active=['queued','running'].includes(j.status);
+ const id=esc(j.id), root=esc(base)+'/api/jobs/'+id;
+ const action=(name,label)=>'<button type="button" data-action="'+name+'" data-id="'+id+'">'+label+'</button>';
+ const state=queueState(j);
+ const lang={en:'English',pl:'Polski',ru:'Русский',uk:'Українська'}[j.language]||j.language;
+ const time=new Date(j.created_at).toLocaleString(ui,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+ let html='<article class="job" id="job-'+id+'" tabindex="-1" data-job-id="'+id+'" data-topic="'+esc(j.topic)+'" data-language="'+esc(j.language)+'" data-duration="'+Number(j.duration_s)+'" data-origin="'+esc(j.origin)+'" data-state="'+esc(j.status)+'">'+
+  '<div class="meta"><span class="pill state">'+esc(state)+'</span><span>'+esc(lang)+' · '+Number(j.duration_s)+tr(' s',' с')+'</span><time>'+esc(time)+'</time></div><h2>'+esc(j.topic)+'</h2>';
+ if(j.subject_warning)html+='<p class="warn">'+esc(tr(j.subject_warning,'У этого старого видео источник не соответствует теме. Проверь его перед публикацией.'))+'</p>';
+ if(active){
+  const progress=Math.max(0,Math.min(100,Number(j.progress)||0));
+  html+='<div class="heading">'+esc(jobMessage(j))+'<strong>'+progress+'%</strong></div><div class="bar"><span style="width:'+progress+'%"></span></div>';
+ }else if(!ready)html+='<p>'+esc(jobMessage(j))+'</p>';
+ if(m.resolved_topic&&m.resolved_topic!==j.topic)html+='<p>'+tr('Source topic · ','Тема источника · ')+esc(m.resolved_topic)+'</p>';
+ if(ready){
+  html+='<video controls playsinline preload="none" aria-label="'+esc(j.topic)+'" src="'+root+'/video"></video><div class="actions"><a href="'+root+'/video" download>'+tr('Download MP4','Скачать MP4')+'</a>';
+  if(m.subtitle_count)html+='<a href="'+root+'/captions" download>'+tr('Subtitles (SRT)','Субтитры SRT')+'</a>';
+  if(m.output_license)html+='<a href="'+root+'/credits" download>'+tr('Credits','Авторы')+'</a>';
+  html+='<a href="'+root+'/manifest">'+tr('Media audit','Данные видео')+'</a></div>';
+ }
+ if(ready&&m.media_providers?.length){
+  const media={commons:'Wikimedia Commons',pexels:'Pexels',pixabay:'Pixabay','studio schematic':tr('Studio diagrams','Схемы студии')};
+  html+='<p class="media">'+tr('Visuals · ','Изображения · ')+esc(m.media_providers.map(name=>media[name]||name).join(' · '))+'</p>';
+ }
+ if(m.script||m.sources?.length||m.input_needed){
+  html+='<details><summary>'+tr('Script and cited sources','Сценарий и источники')+'</summary>';
+  if(m.script)html+='<p>'+esc(m.script)+'</p>';
+  if(m.input_needed)html+='<p>'+esc(m.input_needed)+'</p>';
+  for(const s of m.sources||[])if(/^https?:\/\//i.test(s.url))html+='<p><a target="_blank" rel="noreferrer" href="'+esc(s.url)+'">'+esc(s.title)+'</a></p>';
+  html+='</details>';
+ }
+ if(ready){
+  const review={approved:tr('Approved','Одобрено'),changes_requested:tr('Changes requested','Нужны правки'),pending:tr('Pending review','Ожидает проверки')}[j.review_status]||j.review_status;
+  html+='<details><summary>'+esc(review)+'</summary><div class="buttons">'+action('approved',tr('Approve','Одобрить'))+action('changes_requested',tr('Request changes','Нужны правки'))+(m.resolved_entity_id?action('wrong_subject',tr('Wrong subject','Другая тема')):'')+'</div></details>';
+ }
+ if(j.error)html+='<details><summary>'+tr('Error details','Подробности ошибки')+'</summary><p class="error">'+esc(j.error)+'</p></details>';
+ if(!active)html+='<div class="buttons">'+action('clarify',ready?tr('Use these settings','Использовать параметры'):tr('Edit request','Перенести в форму'))+'</div>';
+ return html+'</article>';
+}
+function patchCards(container,jobs){
+ const cards=new Map(Array.from(container.children,node=>[node.dataset.jobId,node]));
+ if(!jobs.length){container.replaceChildren();return}
+ for(const [id,node] of cards)if(!jobs.some(job=>job.id===id))node.remove();
+ jobs.forEach((job,index)=>{
+  let card=cards.get(job.id);
+  const signature=ui+(job.status==='needs_connection'?String(provider?.ready):'')+JSON.stringify(job);
+  if(!card||card._signature!==signature){
+   const template=document.createElement('template');
+   template.innerHTML=cardHTML(job);
+   const next=template.content.firstElementChild;
+   next._signature=signature;
+   if(card)card.replaceWith(next);
+   card=next;
+  }
+  if(container.children[index]!==card)container.insertBefore(card,container.children[index]||null);
+ });
+}
+function showJobs(jobs){
+ const main=[],older=[];
+ // Preserve every attempt and keep the latest unresolved request visible.
+ for(const job of jobs){
+  const stopped=['failed','needs_input','needs_connection'].includes(job.status);
+  if(!batchId&&view.value==='user'&&stopped&&main.length>0)older.push(job);
+  else main.push(job);
+ }
+ patchCards(list,main);
+ if(!main.length){
+  const message=document.createElement('p');
+  message.textContent=tr('No videos in this view.','Здесь пока нет видео.');
+  list.append(message);
+ }
+ patchCards(byId('older'),older);
+ earlier.hidden=!older.length;
+ earlier.querySelector('summary').textContent=tr('Earlier incomplete requests','Прошлые попытки без видео')+' ('+older.length+')';
 }
 async function draw(){
- var sequence=++requestNo,selected=view.value;
- try{var data=await api('/api/jobs?view='+encodeURIComponent(selected));if(sequence!==requestNo||selected!==view.value)return;var jobs=data.jobs||[];hasActiveJobs=jobs.some(function(job){return job.status==='queued'||job.status==='running'});patchCards(jobs);lastFetch=Date.now();statusBox.textContent='';}
- catch(error){if(sequence===requestNo)statusBox.textContent=error.message;}
+ const sequence=++requestNo,selected=view.value,selectedBatch=batchId;
+ const path=selectedBatch?'/api/batches/'+encodeURIComponent(selectedBatch):'/api/jobs?view='+encodeURIComponent(selected);
+ loadBatches();
+ try{
+  const data=await api(path);
+  if(sequence!==requestNo||selected!==view.value||selectedBatch!==batchId)return;
+  currentJobs=data.jobs||[];
+  if(selectedBatch)lastBatch=data;
+  else if(selected==='user')workJobs=currentJobs;
+  else{
+   // The production dashboard stays separate from the example and test lists.
+   api('/api/jobs?view=user').then(result=>{
+    if(sequence!==requestNo||batchId)return;
+    workJobs=result.jobs||[];showQueue();
+    hasActiveJobs=hasActiveJobs||workJobs.some(isActive);
+   }).catch(()=>{});
+  }
+  hasActiveJobs=currentJobs.some(isActive);
+  showJobs(currentJobs);
+  showQueue();
+  lastFetch=Date.now();statusBox.textContent='';
+ }catch(error){
+  if(sequence!==requestNo)return;
+  if(selectedBatch&&!lastBatch){
+   showJobs([]);
+   byId('queueLine').textContent=tr('Could not load this batch.','Не удалось загрузить серию.');
+  }
+  statusBox.textContent=tr('Could not update the list. Refresh to check again.','Не удалось загрузить список. Нажми «Обновить».');
+ }
 }
-list.addEventListener('click',async function(event){var button=event.target.closest('button[data-action]');if(!button)return;if(button.dataset.action==='wrong_subject'){button.disabled=true;try{await api('/api/jobs/'+button.dataset.id+'/subject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'rejected'})});var sourceCard=button.closest('article'),newForm=document.getElementById('new');newForm.elements.topic.value=sourceCard.dataset.topic;newForm.elements.language.value=sourceCard.dataset.language;newForm.elements.duration_s.value=sourceCard.dataset.duration;await draw();statusBox.textContent='Add context to the topic to specify the subject you mean.';newForm.elements.topic.focus();newForm.scrollIntoView({behavior:'smooth'});}catch(error){statusBox.textContent=error.message;}finally{button.disabled=false;}return;}if(button.dataset.action==='clarify'){var card=button.closest('article'),form=document.getElementById('new');form.elements.topic.value=card.dataset.topic;form.elements.language.value=card.dataset.language;form.elements.duration_s.value=card.dataset.duration;form.elements.topic.focus();form.scrollIntoView({behavior:'smooth'});return;}try{await api('/api/jobs/'+button.dataset.id+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:button.dataset.action})});await draw()}catch(error){statusBox.textContent=error.message}});
-view.addEventListener('change',draw);document.getElementById('refresh').addEventListener('click',draw);
-document.getElementById('new').addEventListener('submit',async function(event){
- event.preventDefault();if(!voiceAvailable||submitting)return;submitting=true;var form=event.target,button=form.querySelector('button'),fields=new FormData(form);button.disabled=true;statusBox.textContent='Submitting…';
- try{await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:fields.get('topic'),language:fields.get('language'),duration_s:Number(fields.get('duration_s'))})});form.elements.topic.value='';view.value='user';await draw()}
- catch(error){statusBox.textContent=error.message}finally{submitting=false;button.disabled=!voiceAvailable}
+function refill(card){
+ setMode(false);
+ fields.topic.value=card.dataset.topic;
+ fields.language.value=card.dataset.language;
+ fields.duration_s.value=card.dataset.duration;
+ saveOptions();
+ fields.topic.focus({preventScroll:true});
+ form.closest('.creator').scrollIntoView({block:'start'});
+}
+byId('history').addEventListener('click',async event=>{
+ const button=event.target.closest('button[data-action]');
+ if(!button)return;
+ const card=button.closest('article'), action=button.dataset.action;
+ feedback.textContent='';
+ if(action==='clarify'){refill(card);return}
+ button.disabled=true;
+ try{
+  const wrong=action==='wrong_subject';
+  await api('/api/jobs/'+button.dataset.id+(wrong?'/subject':'/review'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(wrong?{decision:'rejected'}:{status:action})});
+  if(wrong){
+   refill(card);
+   feedback.textContent=tr('Add context to specify the intended topic.','Уточни, какой объект или событие имеется в виду.');
+  }
+  await draw();
+ }catch(error){
+  statusBox.textContent=tr('Could not save your review.','Не удалось сохранить оценку.');
+ }finally{button.disabled=false}
 });
-draw();setInterval(function(){if(!document.hidden&&(hasActiveJobs||Date.now()-lastFetch>30000))draw()},4000);
-
-
+view.addEventListener('change',()=>{selectBatch('');draw()});
+byId('refresh').addEventListener('click',draw);
+function restoreSubmission(){
+ try{pendingBatch=JSON.parse(sessionStorage.getItem('studio.unconfirmedBatch'))}catch{}
+ if(!pendingBatch?.request_id||!Array.isArray(pendingBatch.request?.topics))return;
+ topicsField.value=pendingBatch.request.topics.join('\n');
+ restore(fields.language,pendingBatch.request.language);
+ restore(fields.duration_s,String(pendingBatch.request.duration_s));
+ setMode(true);
+ feedback.textContent=tr('A batch was not confirmed. Check the queue before submitting again.','Нет подтверждения запуска серии. Проверь очередь перед повторной отправкой.');
+}
+function batchToken(request){
+ if(!pendingBatch||JSON.stringify(request)!==JSON.stringify(pendingBatch.request)){
+  pendingBatch={request_id:crypto.randomUUID(),request};
+  try{sessionStorage.setItem('studio.unconfirmedBatch',JSON.stringify(pendingBatch))}catch{}
+ }
+ return pendingBatch.request_id;
+}
+function clearSubmission(){
+ pendingBatch=null;
+ try{sessionStorage.removeItem('studio.unconfirmedBatch')}catch{}
+}
+form.addEventListener('submit',async event=>{
+ event.preventDefault();
+ if(!provider?.ready||submitting)return;
+ const multiple=batchMode;
+ const topic=fields.topic.value.trim().replace(/\s+/g,' ');
+ const config={language:fields.language.value,duration_s:Number(fields.duration_s.value)};
+ const selection=parseTopics();
+ if(multiple&&selection.error){
+  feedback.textContent=selection.error;topicsField.focus();return;
+ }
+ if(!multiple&&topic.length<3){
+  feedback.textContent=tr('Enter at least 3 characters.','Введи тему длиной от трёх символов.');
+  fields.topic.focus();return;
+ }
+ saveOptions();
+ const request=multiple?{topics:selection.topics,...config}:{topic,...config};
+ const raw=topicsField.value;
+ submitting=true;submit.disabled=true;
+ feedback.textContent=tr('Submitting…','Отправляем запрос…');
+ try{
+  const payload=multiple?{...request,request_id:batchToken(request)}:request;
+  const response=await api(multiple?'/api/batches':'/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  if(!response.id)throw Error('Missing receipt');
+  if(multiple){
+   clearSubmission();
+   if(topicsField.value===raw)topicsField.value='';
+   previewBatch();
+  }else if(fields.topic.value.trim().replace(/\s+/g,' ')===topic)fields.topic.value='';
+  feedback.textContent=response.existing&&!multiple?tr('This video is already in progress.','Это видео уже создаётся.'):'';
+  await openBatch(multiple?response.id:'');
+  if(multiple){
+   if(response.existing)batchReceipt=tr('Opened the previously submitted batch.','Открыта ранее отправленная серия.');
+   else if(response.reused>0)batchReceipt=tr('Already in the queue · ','Уже были в очереди · ')+Number(response.reused);
+   if(batchReceipt)byId('batchNotice').textContent=batchReceipt;
+   byId('queue').scrollIntoView({block:'start'});
+  }
+ }catch(error){
+  if(error.status===409&&/identifier/i.test(error.message)){
+   feedback.textContent=tr('This request token was already used. Check the batch history before starting another batch.','Этот запрос уже отправлялся. Проверь историю серий перед новой отправкой.');
+   if(multiple)clearSubmission();
+  }else if(error.status===409||error.status===429)feedback.textContent=tr('The queue is full. Wait for a job to finish before adding more.','Очередь заполнена. Дождись завершения текущих заданий.');
+  else if(error.status===507)feedback.textContent=tr('The server has too little space for a new video.','На сервере мало места для нового видео.');
+  else if(error.code?.startsWith('GOOGLE_')){feedback.textContent='';checkProvider(true)}
+  else if(error.status===400)feedback.textContent=tr(error.message,'Проверь темы, язык и длительность.');
+  else feedback.textContent=tr('Submission was not confirmed. Refresh the list before trying again.','Нет подтверждения отправки. Обнови список перед повторной попыткой.');
+ }finally{submitting=false;submit.disabled=!provider?.ready}
+});
+function showProvider(){
+ const box=byId('providerStatus');
+ submit.disabled=!provider.ready||submitting;
+ box.replaceChildren();
+ if(provider.ready)return;
+ const reconnect=provider.code==='GOOGLE_RECONNECT_REQUIRED';
+ const message=document.createElement('p');
+ message.textContent=reconnect?tr('Reconnect Google to restore narration.','Для озвучки нужно заново подключить Google.'):tr('The voice connection is unavailable.','Подключение к озвучке недоступно.');
+ box.append(message);
+ if(reconnect&&/^https:\/\//.test(provider.reconnect_url)){
+  const link=document.createElement('a');
+  link.href=provider.reconnect_url;link.target='_blank';link.rel='noopener noreferrer';
+  link.textContent=tr('Reconnect Google account','Подключить Google');
+  box.append(link);
+ }
+ const check=document.createElement('button');check.type='button';
+ check.textContent=tr('Check connection','Проверить связь');
+ check.onclick=()=>checkProvider(true);box.append(check);
+}
 async function checkProvider(force){
  if(providerCheckRunning)return;
  providerCheckRunning=true;
- var box=document.getElementById('providerStatus'),submit=document.querySelector('#new button');
- try{
-  var state=await api('/api/provider-status'+(force?'?refresh=1':''));
-  voiceAvailable=state.ready===true;submit.disabled=!voiceAvailable||submitting;box.replaceChildren();
-  if(!voiceAvailable){
-   var message=document.createElement('p');message.textContent=state.message;box.appendChild(message);
-   if(state.code==='GOOGLE_RECONNECT_REQUIRED'){
-    var link=document.createElement('a');link.href=state.reconnect_url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Reconnect Google account';box.appendChild(link);
-   }
-   var check=document.createElement('button');check.type='button';check.className='secondary';check.style.marginLeft='12px';check.textContent='Check connection';check.onclick=function(){checkProvider(true)};box.appendChild(check);
-  }
- }catch(error){voiceAvailable=false;submit.disabled=true;box.textContent='Could not check the voice connection. Refresh this page.'}
- finally{providerCheckRunning=false}
+ try{provider=await api('/api/provider-status'+(force?'?refresh=1':''))}
+ catch{provider={ready:false}}
+ finally{providerCheckRunning=false;showProvider();if(currentJobs?.some(j=>j.status==='needs_connection'))showJobs(currentJobs)}
 }
-document.querySelector('#new button').disabled=true;
-checkProvider(false);
-setInterval(function(){if(!document.hidden)checkProvider(false)},60000);
-
-</script></body></html>
+localize();setMode(true);restoreSubmission();draw();checkProvider(false);
+setInterval(()=>{if(!document.hidden&&(hasActiveJobs||Date.now()-lastFetch>30000))draw()},4000);
+setInterval(()=>{if(!document.hidden)checkProvider(false)},60000);
+document.addEventListener('visibilitychange',()=>{
+ if(!document.hidden){draw();if(!provider?.ready)checkProvider(true)}
+});
+</script>
+</body>
+</html>

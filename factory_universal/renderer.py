@@ -49,7 +49,7 @@ def render(jid,payload,data=Path('/data')):
  attribution=payload.get('attribution');credits_text=json.dumps(attribution,ensure_ascii=False,indent=2) if attribution else ''
  if attribution:
   if len(credits_text.encode())>60000:raise ValueError('Attribution metadata exceeds the bounded size')
-  command[-1:-1]=['-metadata','copyright=CC BY-SA 4.0 | https://creativecommons.org/licenses/by-sa/4.0/','-metadata','comment='+credits_text]
+  command[-1:-1]=['-metadata','copyright=Studio adaptation CC BY-SA 4.0 | https://creativecommons.org/licenses/by-sa/4.0/ | Images retain their separate licenses, see credits','-metadata','comment='+credits_text]
  try:
   result=subprocess.run(command,capture_output=True,text=True,timeout=240)
   if result.returncode:raise ValueError('FFmpeg render failed: '+result.stderr[-600:])

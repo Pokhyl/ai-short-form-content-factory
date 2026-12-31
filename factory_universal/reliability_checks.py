@@ -8,12 +8,83 @@ from unittest.mock import Mock, patch
 import uuid
 
 import app
+import stock
+import explain
+import photo_index
+import sqlite3
 import captions
 import cosmology
 from storyboard import SceneUnavailable
 
 
 class Reliability(unittest.TestCase):
+    def test_recover_by_entity_across_languages(self):
+        db=sqlite3.connect(':memory:')
+        db.execute('create table jobs (status, review_status, manifest)')
+        def insert(entity,files,review='pending'):
+            data={'resolved_entity_id':entity,'visuals':files}
+            db.execute("insert into jobs values ('ready',?,?)",(review,json.dumps(data)))
+        photo={'provider':'commons','provider_id':'53','pixel_verification':{'passed':True,'photographic_screen':{'passed':True}}}
+        insert("Q123",[photo,photo,dict(photo,provider_id='8',provider='pexels'),dict(photo,provider_id='2',pixel_verification={})])
+        insert("Q123",[dict(photo,provider_id='9')],"changes_requested")
+        insert("Q124",[dict(photo,provider_id='21')])
+        self.assertEqual(photo_index.previous_ids(db,"Q123"),['53'])
+        self.assertEqual(photo_index.previous_ids(db,None),[])
+        db.close()
+
+    def test_linked_source_requires_same_entity(self):
+        src={'entity_profile':{'id':'Q2'},'url':'https://uk.wikipedia.org/wiki/Test','visual_title':'Earth'}
+        def query(entity):
+            return {'query':{'pages':[{'lastrevid':123,'pageprops':{'wikibase_item':entity}}]}}
+        with patch.object(app,'cache_fetch',side_effect=lambda key,f:f()), patch.object(app,'http_json',side_effect=[query('Q4'),query('Q2')]), patch.object(app,'article_photo_candidates',return_value=['pass']) as files:
+            self.assertEqual(photo_index.linked_photos(app,src),[])
+            self.assertEqual(photo_index.linked_photos(app,src),['pass'])
+            files.assert_called_once()
+            self.assertEqual(files.call_args.args[0]['revision_id'],123)
+
+    def test_science_requires_matching_process(self):
+        text="Коли температура ядра зростає, електрони й протони через електронне захоплення об’єднуються в нейтрони, вивільняючи потік нейтрино."
+        self.assertEqual(list(dict(explain.views(text,text,'uk'))),['capture','neutrinos'])
+        self.assertFalse(explain.views(text,'The core is dense.','uk'))
+        self.assertFalse(explain.views(text,text.replace('об’єднуються','не об’єднуються'),'uk'))
+        self.assertFalse(explain.views("Зоря обертається.",text,'uk'))
+
+    def test_stock_license_and_identity(self):
+        item={'id':123,'type':'photo','user':'Photo Author','user_id':432,'tags':'waterfall, nature',
+              'pageURL':'https://pixabay.com/photos/waterfall-123/','imageWidth':1600,'imageHeight':1200,
+              'largeImageURL':'https://cdn.pixabay.com/photo/waterfall.jpg'}
+        records=stock.candidates('pixabay',{'hits':[item,item,dict(item,id=234,isAiGenerated=True),
+                  dict(item,id=321,tags='AI generated'),dict(item,id=345,user=''),
+                  dict(item,id=432,largeImageURL='https://invalid.test/a.jpg')]},'waterfall')
+        self.assertEqual([r['id'] for r in records],['123'])
+        self.assertEqual(records[0]['license'],'Pixabay Content License')
+        self.assertTrue(records[0]['creator_url'].endswith('-432/'))
+        self.assertNotEqual(app.output_credits([],records)['media'][0]['license'],app.OUTPUT_LICENSE['name'])
+        for profile in ({'id':'Q42','name':'Example','kind':'human'},{'id':'Q4202','kind':'concept','name':'neutron star'},
+                        {'id':'Q1','kind':'entity','name':'Example','visual_description':'a spiral galaxy'}):
+            self.assertFalse(photo_index.supports_stock(app,profile,[{'text':'An example.'}]))
+
+    def test_stock_backoff(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app,'ROOT',Path(tmp)), patch.object(app,'SETTINGS',{'broker_token':'fixture'}), patch.object(stock.urllib.request,'urlopen') as remote:
+            remote.return_value.__enter__.return_value.read.return_value=b'{"status":429,"headers":{"x-ratelimit-reset":"90"}}'
+            for topic in ('waterfall','rain'):
+                with self.assertRaises(app.ImageServiceError) as caught:stock.search(app,topic)
+                self.assertEqual(caught.exception.status,429)
+            self.assertEqual(stock.search(app,'fog'),[])
+            self.assertEqual(remote.call_count,2)
+            self.assertEqual([json.loads(call.args[0].data)['provider'] for call in remote.call_args_list],
+                             ['pexels','pixabay'])
+
+    def test_stock_fallback_and_cache(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app,'ROOT',Path(tmp)), patch.object(app,'SETTINGS',{'broker_token':'fixture'}), patch.object(stock.urllib.request,'urlopen') as remote:
+            remote.return_value.__enter__.return_value.read.side_effect=[
+                b'{"status":403}', b'{"status":200,"body":{"hits":[]},"headers":{"x-ratelimit-remaining":"80"}}',b'{"status":403}']
+            for topic in ('waterfall','Waterfall'):
+                self.assertEqual(stock.search(app,topic),[])
+            self.assertEqual(remote.call_count,3)
+            cached=json.loads(next((Path(tmp)/'cache').glob('*.json')).read_text())
+            self.assertEqual(cached['headers']['x-ratelimit-remaining'],'80')
+
     def test_parenthetical_lead(self):
         for note in ("англ. Big Bang", "лат. A. test", "fr. essai", "e.g. 3.14"):
             lead = f"An example ({note}) describes the subject."
