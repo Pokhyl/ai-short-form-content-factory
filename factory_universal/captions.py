@@ -6,9 +6,33 @@ import unicodedata
 from alignment_core import _build_scene_timings
 
 
+def _russian_multiplier(match):
+    """WaveNet can interpret the number in a comparison as a calendar year."""
+    small = ("", "один", "два", "три", "четыре", "пять", "шесть", "семь", "восемь", "девять",
+             "десять", "одиннадцать", "двенадцать", "тринадцать", "четырнадцать", "пятнадцать",
+             "шестнадцать", "семнадцать", "восемнадцать", "девятнадцать")
+    tens = ("", "", "двадцать", "тридцать", "сорок", "пятьдесят", "шестьдесят", "семьдесят", "восемьдесят", "девяносто")
+    hundreds = ("", "сто", "двести", "триста", "четыреста", "пятьсот", "шестьсот", "семьсот", "восемьсот", "девятьсот")
+    h, rest = divmod(int(match[2]), 100)
+    tail = small[rest] if rest < 20 else (tens[rest//10] + " " + small[rest%10]).strip()
+    return match[1] + (hundreds[h] + " " + tail).strip()
+
+
+def _russian_periods(text):
+    # Genitive only after an explicit part of a century. Preserve other Roman
+    # numerals (spacecraft, monarchs, and centuries in other cases).
+    century = {"XV": "пятнадцатого", "XVI": "шестнадцатого", "XVII": "семнадцатого",
+               "XVIII": "восемнадцатого", "XIX": "девятнадцатого", "XX": "двадцатого", "XXI": "двадцать первого"}
+    return re.sub(r"\b((?i:конец|конц[аеу]|начал[оаеу]|середин[аеуы]|половин[аеуы])\s+)(XV|XVI|XVII|XVIII|XIX|XX|XXI)"
+                  r"(?=\s+(?:века\b|[—–-]\s+(?:кон|середин|начал|половин)\w*\s+[IVX]+\s+века\b))",
+                  lambda m: m[1]+century[m[2]], text)
+
+
 def spoken_form(text, language):
-    """Make Ukrainian tenths unambiguous in speech, preserving printed source values."""
+    """Disambiguate spoken numbers while preserving printed source values."""
     text = unicodedata.normalize("NFC", text).replace(chr(0x301), "")
+    if language == "ru":
+        return _russian_periods(re.sub(r"\b([Вв]\s+)([1-9]\d{0,2})(?=\s+раза?\b)", _russian_multiplier, text))
     if language != "uk":
         return text
 
@@ -41,7 +65,7 @@ def phrases(text, count):
                 chunk = " ".join(words[start:end])
                 if end < len(words) and (
                     words[end-1].endswith(("—", "–", "-", "«")) or words[end] in {"—","–","-"}
-                    or re.match(r"^(?:велик\w*|больш\w*|після|вся|почали|під|внаслідок|потому|после|during|after|the|of|big|wielki\w*)$", words[end-1], re.I)
+                    or re.match(r"^(?:конец|конц[аеу]|начал[оаеу]|середин[аеуы]|половин[аеуы]|велик\w*|больш\w*|після|вся|почали|під|внаслідок|потому|после|during|after|the|of|big|wielki\w*)$", words[end-1], re.I)
                     or words[end-1][-1].isdigit() or len(words[end-1]) <= 2 and words[end-1].isalpha()
                     or re.match(r"^(?:тисяч\w*|мільярд\w*|миллион\w*|кельв\w*|million|billion|thousand)\b", words[end], re.I)
                 ):
@@ -62,6 +86,9 @@ def aligned_cuts(job_id, slots, counts, ends, audio_ms, raw, aliases=None):
         text = slot["text"]
         spoken = slot.get("spoken_text", text)
         chunks = phrases(text, count) if text == spoken else [spoken]
+        language = slot.get("language")
+        if " ".join(spoken_form(c, language) for c in chunks) != spoken_form(spoken, language):
+            chunks = [spoken]
         groups.append(chunks)
     base = [[(slot["text"], round((a + (b-a)*i/n)/100)*100) for i in range(1, n+1)]
             for slot, n, a, b in zip(slots, counts, [0]+ends[:-1], ends, strict=True)]

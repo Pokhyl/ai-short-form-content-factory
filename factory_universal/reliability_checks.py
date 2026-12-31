@@ -141,6 +141,39 @@ class Reliability(unittest.TestCase):
                 app.prepare_selected_narration(src,"Test","uk","no-job",45)
             voice.assert_not_called()
 
+    def test_comparisons_and_centuries(self):
+        for source, spoken in (("В 160 раз меньше.", "В сто шестьдесят раз меньше."),
+                               ("в 23 раза", "в двадцать три раза"),
+                               ("в 915 раз", "в девятьсот пятнадцать раз"),
+                               ("конец XIX — середину XX века", "конец девятнадцатого — середину двадцатого века")):
+            self.assertEqual(captions.spoken_form(source,"ru"),spoken)
+            self.assertEqual(captions.spoken_form(spoken,"ru"),spoken)
+        for text in ("В 160 году", "в 1,5 раза", "XX век", "Генрих XV", "в 143 разделах"):
+            self.assertEqual(captions.spoken_form(text,"ru"),text)
+
+    def test_changed_reading_has_a_new_identity(self):
+        title="Марс"
+        display="Давление на Марсе в 160 раз меньше земного."
+        src=[{"url":"article","text":display,"entity_profile":{"id":"Q111"}}]
+        original=hashlib.sha256(display.encode()).hexdigest()
+        voice={"voice":app.SELECTED_VOICES["ru"][1],"audio_duration_ms":14500,"audio_tempo_factor":1.0,
+               "sha256":"a"*64,"attempts":[{"text_sha256":original,"audio_sha256":"a"*64}]}
+        beat={"source_url":"article","caption":display,"source_span":display,"source_start":0}
+        def row():
+            previous={"resolved_entity_id":"Q111","beats":[beat],"narration":voice}
+            return {"topic":title,"manifest":json.dumps(previous),"review_status":"pending"}
+        with patch.object(app,"prior_ready_jobs",return_value=[row()]) as prior, patch.object(app,"connect") as db:
+            db.return_value.__enter__.return_value.execute.return_value.fetchall.return_value=[]
+            slots=app.completed_narration_plan(src,title,"ru",15)
+            self.assertTrue(slots[0]["unmeasured_pronunciation"])
+            changed=app.narration_digest("ru",slots)
+            self.assertNotEqual(changed,original)
+            self.assertIsNone(app.completed_narration_plan(src,title,"ru",15,excluded={changed}))
+            voice["attempts"][0]["text_sha256"]=changed
+            prior.return_value.append(row())
+            matched=app.completed_narration_plan(src,title,"ru",15)
+            self.assertNotIn("unmeasured_pronunciation",matched[0])
+
     def test_spoken_tenths(self):
         text = "Це сталося на ранній стадії розширення Всесвіту приблизно 13,8 мільярда років тому."
         speech = text.replace("13,8","13 цілих 8 десятих")

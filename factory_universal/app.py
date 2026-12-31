@@ -2981,6 +2981,7 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
   rows=prior_ready_jobs(topic,lang,duration,entity)
  except sqlite3.OperationalError:return None
  low,high=natural_voice_window(duration)
+ updated_pronunciation=None
  for row in rows:
   if row['review_status']=='changes_requested' and (row['topic']!=topic or not (row['review_note'] or '').casefold().startswith('assistant frame')):continue
   previous=json.loads(row['manifest']);voice=previous.get('narration',{})
@@ -3002,6 +3003,14 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
   if digest in excluded:continue
   if any(item.get('text_sha256')==digest and item.get('audio_sha256')==voice.get('sha256') for item in voice.get('attempts',[])):
    return slots
+  # The same cited sentences can remain useful after a pronunciation fix.
+  # Prefer any exact recording first. A changed reading has no measured
+  # duration, and must be planned, budgeted and synthesized as new audio.
+  if updated_pronunciation is None and row['topic']==topic and row['review_status']!='changes_requested':
+   display=' '.join(slot['text'] for slot in slots)
+   original=hashlib.sha256(display.encode()).hexdigest()
+   if spoken!=display and any(item.get('text_sha256')==original and item.get('audio_sha256')==voice.get('sha256') for item in voice.get('attempts',[])):
+    updated_pronunciation=[dict(slot,unmeasured_pronunciation=True) for slot in slots]
  # A later alignment/render failure does not invalidate a completed native recording.
  # Reuse it only in a fresh job, with exact source spans and all downstream gates rerun.
  with connect() as db:rows=db.execute("SELECT v.job_id,v.receipt FROM voice_attempts v JOIN jobs j ON j.id=v.job_id WHERE j.topic=? AND j.language=? AND j.duration_s=? AND j.status='failed' AND COALESCE(j.review_status,'pending')!='changes_requested' AND v.voice=? AND v.state='measured' ORDER BY j.created_at DESC,v.attempt DESC LIMIT 12",(topic,lang,duration,SELECTED_VOICES[lang][1])).fetchall()
@@ -3013,7 +3022,7 @@ def completed_narration_plan(sources,topic,lang,duration,excluded=()):
    slots=source_verified_native_plan(evidence,receipt,sources,topic,lang,duration)
    if slots and cached_native_voice(SELECTED_VOICES[lang][1],digest):return slots
   except (OSError,ValueError,KeyError,TypeError):continue
- return None
+ return updated_pronunciation
 
 def narration_digest(lang,slots):
  spoken=selected_voice_request(lang,' '.join(slot.get('spoken_text',slot['text']) for slot in slots))['input']['text']
@@ -3187,7 +3196,7 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
    slots=prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen,direction)
   script=' '.join(spoken_form(slot.get('spoken_text',slot['text']),lang) for slot in slots)
   identity=hashlib.sha256(script.encode()).hexdigest()
-  measured_plan=completed_plan and identity==narration_digest(lang,completed_plan)
+  measured_plan=completed_plan and not completed_plan[0].get('unmeasured_pronunciation') and identity==narration_digest(lang,completed_plan)
   minimum=scene_narration_floor(sources,topic,duration)
   if minimum and not measured_plan and natural_duration_ms(script,lang)<minimum:
    raise IllustratedNarrationUnavailable('Source-backed and illustrated narration is too short for the requested duration')
