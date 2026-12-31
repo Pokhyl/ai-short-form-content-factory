@@ -1,0 +1,57 @@
+{
+  "id": "cee04b65-84a3-4c93-add8-5cf6d87d2733",
+  "errors": [],
+  "widths": {
+    "320": 320,
+    "1440": 1440,
+    "390": 390
+  },
+  "playback": [
+    [
+      1080,
+      1920,
+      45,
+      null
+    ],
+    [
+      1080,
+      1920,
+      45,
+      null
+    ]
+  ],
+  "videos": [
+    {
+      "id": "fea59f89-0998-4779-ba83-3e557d898643",
+      "topic": "Как образуются нейтронные звезды",
+      "language": "uk",
+      "frames": 1350,
+      "duration_ms": 45000,
+      "sha256": "e3fa156f1c05b24282cf92fe7eb5c2fcca28c18423c22c7c3a942374c512b59f",
+      "cues": 10,
+      "providers": {
+        "commons": 6,
+        "studio schematic": 4
+      },
+      "voice": "uk-UA-Chirp3-HD-Enceladus",
+      "audio_ms": 44208
+    },
+    {
+      "id": "d68665bb-4d2e-4c3b-9e4a-e483d22e42d6",
+      "topic": "Веселка",
+      "language": "uk",
+      "frames": 1350,
+      "duration_ms": 45000,
+      "sha256": "09d6c360ecedf61a51b747230aff9acaf3a66fb77393cb2c72991745c0739d43",
+      "cues": 18,
+      "providers": {
+        "pexels": 6,
+        "commons": 6,
+        "pixabay": 6
+      },
+      "voice": "uk-UA-Chirp3-HD-Enceladus",
+      "audio_ms": 40608
+    }
+  ],
+  "archive_sha256": "33094b1863d5996bd313530d4b65fc8ecad82b0cd202529f65a02fdfec9b0da6"
+}

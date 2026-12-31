@@ -1,0 +1,24 @@
+{
+  "reason": "Verify release a7cb32f after frame checks found an abstract wallpaper, a generic daylight arc at the lunar cue, and ambiguous flags in the staged control. Preserve the previous batch.",
+  "topics": [
+    "Как образуются нейтронные звезды",
+    "Веселка"
+  ],
+  "language": "uk",
+  "duration_s": 45,
+  "errors": [],
+  "preview": "Тем без повторов · 2 / 20 · Пропущено повторов · 1",
+  "width": 390,
+  "submit": "2026-12-31T09:14:29.523222+00:00",
+  "status": 202,
+  "response": {
+    "id": "a6e8908c-07f0-4b43-bfe7-f507884dc680",
+    "job_ids": [
+      "b27affbd-94e2-47a2-b485-844b59f2d265",
+      "19ad233b-767d-4a97-81d9-103a13baf3a7"
+    ],
+    "reused": 0
+  },
+  "queue": "01\nКак образуются нейтронные звезды\nВ работе · 0%\n↓\n02\nВеселка\nВ очереди · №1\n↓",
+  "reopened": true
+}

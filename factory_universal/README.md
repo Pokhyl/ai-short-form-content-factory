@@ -4,6 +4,37 @@ Topic and language → source-grounded vertical MP4 with the selected native voi
 
 Studio: https://studio.hodor.com.pl/ — no password.
 
+## Video factory
+
+Open [Studio](https://studio.hodor.com.pl/) and paste one topic per line or import a UTF-8 text file. Batch is the default. Choose a shared narration language and duration, then start the batch. Studio removes blank lines and repeated topics and accepts 2–20 distinct topics of 3–180 characters. The single-video button still accepts one topic. The interface supports English and Russian separately from the four narration languages.
+
+Each batch gets a stable link in the form `/#batch={id}`. The batch picker shows the most recent 20 series. The worker continues when the tab closes. Each item has its own queue position, processing stage, playback and export links. The ZIP button is available after the first completed video. A ZIP contains a status summary and one numbered directory per completed item with the MP4, SRT, credits and manifest. Download again after the remaining items finish. Exports follow the existing retention limits. This installation is public and the history is shared.
+
+### Automation
+
+Send a JSON request to `POST /api/batches`. The client can assign a fresh UUID as `request_id`. Keep it for retries of that submission, including a lost HTTP response.
+
+```json
+{
+  "topics": ["Как образуются нейтронные звезды", "Веселка"],
+  "language": "uk",
+  "duration_s": 45,
+  "request_id": "d01c4a31-9df5-462c-8a73-e91057dd732c"
+}
+```
+
+A successful HTTP 202 response includes `id`, ordered `job_ids` and the number of already active items that were reused. Retrying the same payload and UUID returns the existing series. Changing the ordered topics or settings under that UUID returns 409. Get summaries at `GET /api/batches`, item progress at `GET /api/batches/{id}` and the ZIP at `GET /api/batches/{id}/archive`. Wait until `active_count` reaches zero and check `ready_count` and `failed_count` for completeness. The archive endpoint returns 409 if no export is ready.
+
+Studio performs admission in one SQLite transaction. All submissions share one worker and at most 32 queued or running jobs. An identical active request with the same language, duration and origin uses the existing job. A 429 with code `QUEUE_FULL` means the request would exceed this bound and nothing was inserted. Disk space, voice credentials and quota checks still apply. The free character allowance is checked before each new synthesis, so admission is no guarantee that every topic will complete. Each unsuccessful item retains its own history. After a restart the worker continues queued jobs and marks a previously running job interrupted to prevent uncertain sends from being replayed.
+
+### Image sources
+
+Each completed video shows the providers actually selected. Pexels and Pixabay supply photographs for eligible general topics through the existing credential broker. Each gets at most one stock query with up to eight results per job. Cached results last up to 24 hours. An exhausted provider is skipped during its cooldown. Both stock providers retain their own attribution and license links. Names of people, identified places, scientific telescope subjects and specialized storyboards have stricter matching rules. For these, generic stock is excluded. No new credentials are required.
+
+For a matching Wikidata subject, the planner can also consult a linked English article revision, specialized Commons categories and the Commons IDs of previously verified photographs. Licensing, scene suitability and pixels are checked for the new job. Supported physical processes can use original labelled source-linked diagrams. A failed match can still stop a topic before synthesis. No unrelated or duplicate filler is inserted.
+
+Run `python3 queue_checks.py` from the mounted source directory inside the runtime. These checks use a temporary database and a loopback HTTP server. The read-only `batch_browser.py` verification takes an existing finished batch UUID, a fresh receipt path and a new ZIP path. It opens the saved series in Chrome, downloads the ZIP and validates the media against its manifests.
+
 ## December 31 reliability update
 
 Studio creates narrated MP4s using the existing four voices. A second upper bound inside the ledger transaction caps factory spending at 90% of the recorded free character allowance, at most 900,000 Chirp 3 HD and 3,600,000 WaveNet characters per month. A missing, disabled or exhausted budget stops a send. The ledger only sees usage reserved through this project. Any other use of the same billing account needs to be accounted for separately. The [Google pricing page](https://cloud.google.com/text-to-speech/pricing) lists the free allowances and the charges above them.
@@ -38,7 +69,7 @@ Install the pinned translation files with `python3 factory_universal/setup_model
 1. Resolve a primary native-language Wikipedia article and Wikidata identity; preserve exact source spans and revision provenance.
 2. Plan complete facts with source-linked biography objects, primary-topic context for other subjects and physical manufacturing stages. Compare feasible fact counts against completed native measurements, combining character counts with silent pronunciation estimates; keep production stages in causal order.
 3. Search bounded Commons pools across the entire job: three broad queries, eight for long overviews or qualified natural and place scenes, twelve process queries or forty-eight source-linked queries, at most fifty candidates each. Long overviews also consider independently licensed files from the cited article revision. Cache source and search results for 24 hours.
-4. Prefer 6/12/18/24 unique images before synthesis. If ordinary discovery cannot cover a scene, also check licensed files from the cited revision and the subject's Wikidata-linked Commons category, where available. When the verified pool cannot support the preferred layout, allow a lower shot count with at least two photos per beat and at least one shot per five seconds on average. Reuse scores and pixel audits when their verification inputs match. Require metadata context, pinned local CLIP subject and genre screening, and crop and resize deduplication. Preserve the complete photograph on a solid matte.
+4. Prefer 6/12/18/24 unique images before synthesis. If ordinary discovery cannot cover a scene, also check licensed files from the cited revision and the subject's Wikidata-linked Commons category, where available. When the verified pool cannot support the preferred layout, allow a lower shot count with at least two verified visuals per beat and at least one shot per five seconds on average. Reuse scores and pixel audits when their verification inputs match. Require metadata context, pinned local CLIP subject and genre screening, and crop and resize deduplication. Preserve the complete photograph on a solid matte.
 5. Synthesize with the exact selected Google voice through the retained native credential gateway and PostgreSQL free-tier ledger. Exclude verified cached recordings outside the requested speech window before photo preparation. Try at most three distinct complete source-backed texts, stop on an ambiguous send, and preserve the selected recording's voice, pitch and speed.
 6. Align the unchanged native recording using the existing media worker; render 1080×1920 H.264/AAC at 30 fps with exactly 450/900/1350/1800 frames, then fully decode and verify the result.
 
@@ -65,7 +96,7 @@ Reviewed examples are subject to the same retention period as other videos. Old 
 
 ## Operation
 
-Active server checkout: /opt/factory-universal. Docker Compose: factory_universal/compose.yaml, app service only. Delivery branch: codex/factory-universal-20261112. Read docs/CODEX_START_HERE.md and root AGENTS.md before work. Existing server credentials/settings remain retained; never print or commit them or modify shared services.
+The active checkout at `/opt/factory-universal` uses both `factory_universal/compose.yaml` and `factory_universal/compose.translation.yaml` for the app service. Delivery branch: codex/factory-universal-20261112. Read docs/CODEX_START_HERE.md and root AGENTS.md before work. Existing server credentials/settings remain retained; never print or commit them or modify shared services.
 
 One worker, 900-second deadline, 2-GiB owned output limit including ASR/reviews, 512-MiB cache, 30-day retention and a 2-GiB free-disk reserve. Cleanup selects exact factory SQLite-owned UUID directories. No global Docker prune or unrelated-file removal. Image GET 503 permits two delayed retries; 429 and ambiguous native sends are never blindly replayed.
 

@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-31
+# Current video factory release — 2026-12-31
+
+[Studio](https://studio.hodor.com.pl/) runs application commit `a7cb32f`. Batch creation is the default. Submit 2–20 topics by text or TXT, track each job after closing the browser and download ready MP4s, subtitles, credits and manifests in one ZIP. A single persistent worker shares the existing free voice ledger across batch and single requests. The shared Studio history is public. Read [the batch API and operating limits](../factory_universal/README.md) and [the deployment and image checks](../acceptance/factory-universal/2026-12-31-factory/README.md).
+
+# Earlier Studio release — 2026-12-31
 
 Studio runs application commit `77d8b28`. The user’s Ukrainian 45-second universe question completed in Chrome on `ff7c04f`. Studio can use verified, labelled cosmology diagrams alongside telescope photographs, avoids caching transient search failures and aligns downloadable SRT captions to the chosen voice. A transactional budget check enforces the project’s free-tier ceilings. The Russian follow-up corrects spoken multipliers and century ranges. A photo and matching preview from the same credited sequence count as one source. See [the release checks and limits](../acceptance/factory-universal/2026-12-31-studio/README.md).
 

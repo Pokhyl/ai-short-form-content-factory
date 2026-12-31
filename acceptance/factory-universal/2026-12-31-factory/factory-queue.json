@@ -1,0 +1,24 @@
+{
+  "reason": "Verify factory delivery after visual search repair and persistent batch deployment. Original failed job unchanged. Independent second topic.",
+  "topics": [
+    "Как образуются нейтронные звезды",
+    "Веселка"
+  ],
+  "language": "uk",
+  "duration_s": 45,
+  "errors": [],
+  "preview": "Тем без повторов · 2 / 20 · Пропущено повторов · 1",
+  "width": 390,
+  "submit": "2026-12-31T09:05:05.662481+00:00",
+  "status": 202,
+  "response": {
+    "id": "cee04b65-84a3-4c93-add8-5cf6d87d2733",
+    "job_ids": [
+      "fea59f89-0998-4779-ba83-3e557d898643",
+      "d68665bb-4d2e-4c3b-9e4a-e483d22e42d6"
+    ],
+    "reused": 0
+  },
+  "queue": "01\nКак образуются нейтронные звезды\nВ работе · 0%\n↓\n02\nВеселка\nВ очереди · №1\n↓",
+  "reopened": true
+}
