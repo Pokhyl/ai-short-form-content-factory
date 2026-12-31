@@ -200,29 +200,6 @@ def diagram_views(profile, caption, original, lang):
     return [("chain", (topic, automation, workflow)), ("pair", (automation, workflow)), ("pair", (topic, workflow))]
 
 
-def cosmology_views(caption, original, lang):
-    # Each label is copied from the spoken sentence and its cited passage.
-    concepts = (
-        r'(?:теорі[яюї]|теори[яию]|theory of the|teori[ęa]) (?:Великого вибуху|Большого взрыва|Big Bang|Wielkiego Wybuchu)',
-        r'(?:модель|теорією|теорией|model of the) (?:гарячого Всесвіту|горячей Вселенной|hot universe)',
-        r'(?:реліктового випромінювання|реликтового излучения|cosmic microwave background|promieniowania tła)',
-        r'\d+[,.]?\d* (?:тисяч|тысяч|мільйонів|миллионов|thousand|million) (?:років|лет|years)',
-        r'\d+ (?:Кельвінів|кельвинов|kelvin)',
-        r'(?:температура знизилася|температура снизилась|temperature fell)',
-        r'(?:гарячого|холодний) (?:стану|початок Всесвіту)',
-    )
-    labels = []
-    for pattern in concepts:
-        match = re.search(pattern, caption, re.I)
-        if match and match[0].casefold() in original.casefold():
-            labels.append(match[0])
-    if len(labels) < 2:
-        return []
-    if len(labels) == 2:
-        return [('pair', tuple(labels))]
-    return [('chain', tuple(labels[:3])), ('pair', tuple(labels[:2])), ('pair', tuple(labels[1:3]))]
-
-
 def stellar_collapse_views(caption, original, lang):
     labels = {
         "en": ("Massive star", "Gravitational collapse", "Black hole", "Nuclear fuel runs out", "Pressure drops", "Gravity compresses the star"),
@@ -271,30 +248,34 @@ def draw_diagram(path, layout, labels, citation, lang, font, wrap):
     image = Image.new("RGB", (1040, 1240), "#0d1828")
     draw = ImageDraw.Draw(image)
     draw.text((64, 64), diagram.upper(), font=font(31, True), fill="#a9d8ee")
-    centers = [(520, 325, 426), (520, 595, 426), (520, 865, 426)] if layout == "chain" else [(520, 450, 426), (520, 750, 426)]
-    if layout == "branches":
-        centers = [(520, 375, 370), (286, 745, 205), (754, 745, 205)]
-        draw.line((286, 560, 754, 560), fill="#7dafc8", width=6)
-        for x, y, _ in centers:
-            draw.line((x, y, x, 560), fill="#7dafc8", width=6)
+    if layout in {"epoch","temperature","recombination","transmission"}:
+        from cosmology import draw_event
+        draw_event(image, layout, labels, lang, font)
     else:
-        draw.line((520, centers[0][1], 520, centers[-1][1]), fill="#7dafc8", width=6)
-    for index, (label, (x, y, width)) in enumerate(zip(labels, centers, strict=True)):
-        draw.rounded_rectangle((x - width, y - 92, x + width, y + 92), radius=31,
-                               fill="#143248" if index == 0 else "#152337",
-                               outline="#65bedb", width=2)
-        available = 2 * width - 58
-        size = 47
-        face = font(size, True)
-        while size > 28 and any(face.getlength(word) > available for word in label.split()):
-            size -= 1
+        centers = [(520, 325, 426), (520, 595, 426), (520, 865, 426)] if layout == "chain" else [(520, 450, 426), (520, 750, 426)]
+        if layout == "branches":
+            centers = [(520, 375, 370), (286, 745, 205), (754, 745, 205)]
+            draw.line((286, 560, 754, 560), fill="#7dafc8", width=6)
+            for x, y, _ in centers:
+                draw.line((x, y, x, 560), fill="#7dafc8", width=6)
+        else:
+            draw.line((520, centers[0][1], 520, centers[-1][1]), fill="#7dafc8", width=6)
+        for index, (label, (x, y, width)) in enumerate(zip(labels, centers, strict=True)):
+            draw.rounded_rectangle((x - width, y - 92, x + width, y + 92), radius=31,
+                                   fill="#143248" if index == 0 else "#152337",
+                                   outline="#65bedb", width=2)
+            available = 2 * width - 58
+            size = 47
             face = font(size, True)
-        lines = wrap(label, face, available)
-        if len(lines) > 3:
-            raise ValueError("Diagram label cannot fit")
-        for offset, line in enumerate(lines):
-            draw.text((x, y + (offset - (len(lines) - 1) / 2) * 55), line,
-                      anchor="mm", font=face, fill="#ffffff")
+            while size > 28 and any(face.getlength(word) > available for word in label.split()):
+                size -= 1
+                face = font(size, True)
+            lines = wrap(label, face, available)
+            if len(lines) > 3:
+                raise ValueError("Diagram label cannot fit")
+            for offset, line in enumerate(lines):
+                draw.text((x, y + (offset - (len(lines) - 1) / 2) * 55), line,
+                          anchor="mm", font=face, fill="#ffffff")
     lines = wrap(source + " · " + citation, font(25), 900)
     if len(lines) > 4:
         raise ValueError("Diagram source cannot fit")

@@ -1,0 +1,171 @@
+"""Offline regression checks for the Studio worker. Never sends TTS or creates live jobs."""
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+import uuid
+
+import app
+import captions
+import cosmology
+from storyboard import SceneUnavailable
+
+
+class Reliability(unittest.TestCase):
+    def test_parenthetical_lead(self):
+        for note in ("англ. Big Bang", "лат. A. test", "fr. essai", "e.g. 3.14"):
+            lead = f"An example ({note}) describes the subject."
+            self.assertEqual(app.sentences(lead+" Another fact."), [lead, "Another fact."])
+
+    def test_subject(self):
+        for topic in ("Як виник Всесвіт?", "как появилась наша Вселенная", "How did our universe begin?", "Wielki Wybuch"):
+            self.assertTrue(cosmology.origin_question(topic))
+        self.assertFalse(cosmology.origin_question("Как образовалась Вселенная Толкина?"))
+        self.assertFalse(cosmology.origin_question("Big Bang Theory cast"))
+        with patch.object(app, "load_wikipedia_sources", return_value=[
+            {"title":"Великий вибух","entity_profile":{"id":"Q42"}}]):
+            self.assertEqual(app.load_sources("как возникла вселенная","uk",45),[])
+        source = [{"primary_question_source":True}]
+        self.assertFalse(app.script_covers_identifier_scope(source,"Big Bang","en",[{"text":"An explosion releases energy."}]))
+
+    def test_reject_omitted_comparisons(self):
+        self.assertTrue(app.context_dependent_sentence("Some organisms employ even more radical variants of photosynthesis."))
+        self.assertTrue(app.context_dependent_sentence("The reaction is discussed below."))
+        self.assertFalse(app.context_dependent_sentence("In plants, algae, and cyanobacteria, photosynthesis releases oxygen."))
+
+    def test_numeric_graphics(self):
+        caption = "Приблизно через 380 тисяч років після Великого Вибуху температура знизилася до 3000 Кельвінів."
+        self.assertEqual(len(cosmology.views(caption,caption)), 2)
+        self.assertFalse(cosmology.views(caption, caption.replace("380","390")))
+        self.assertFalse(cosmology.views(caption, caption.replace("знизилася","зросла")))
+        self.assertFalse(cosmology.views("Gravity was important.", caption))
+
+    def test_lower_density_before_dropping_a_fact(self):
+        slots=[{"text":"Opening sentence.","source_index":0,"source_sentence":"Opening sentence."},
+               {"text":"Second sentence.","source_index":0,"source_sentence":"Second sentence."}]
+        error=SceneUnavailable(slots[1],"Too few preferred shots")
+        error.beat_index=1
+        error.verified_in_beat=1
+        with patch.object(app,"_prepare_visuals",side_effect=[error,{"selected":"ok"}]) as draw, patch.object(app.shutil,"rmtree"):
+            self.assertEqual(app.prepare_visuals("test",[{}],"Test","en",30,slots),{"selected":"ok"})
+            self.assertEqual([attempt.args[6] for attempt in draw.call_args_list],[12,6])
+
+    def test_city_context(self):
+        profile={"kind":"entity","name":"Example","visual_description":"capital city"}
+        self.assertTrue(app.incidental_place_event("Po II wojnie światowej odbudowano centrum.","Example",profile))
+        scene={"text":"Example is a capital city.","entity_profile":profile}
+        media={"provider":"commons","alt":"Example","depiction":"File:Example 1945.jpg",
+               "categories":["Category:Example"],"width":900,"height":1200}
+        self.assertLess(app.photo_score(media,scene,"Example"),0)
+        self.assertGreaterEqual(app.photo_score({**media,"depiction":"File:Example 2025.jpg"},scene,"Example"),0)
+
+    def test_planet_file_identity(self):
+        profile={"name":"Mars","visual_description":"fourth planet from the Sun","kind":"entity","commons_category":"Mars (planet)"}
+        media={"depiction":"File:PIA12345.jpg","creator":"NASA/JPL","alt":"Crater rim seen from orbit",
+               "categories":["Category:Mars landscapes"],"provider":"commons","width":900,"height":1200}
+        slot={"entity_profile":profile,"text":"The rocky surface of Mars.","source_driven":True}
+        self.assertGreaterEqual(app.photo_score(media,slot,"Mars"),0)
+        self.assertLess(app.photo_score({**media,"categories":["Category:Venus landscapes"]},slot,"Mars"),0)
+        self.assertLess(app.photo_score({**media,"alt":"A simulated landscape."},slot,"Mars"),0)
+        self.assertFalse(app.institutional_gallery_photo({**media,"creator":"Private"},profile))
+
+    def test_asset_metadata(self):
+        image = {"depiction":"File:Galaxy field.jpg","alt":"Hubble Deep Field galaxies observed by NASA."}
+        self.assertGreater(cosmology.observation_score(image),0)
+        self.assertLess(cosmology.observation_score({**image,"alt":image["alt"]+" The arrow points to a source."}),0)
+        self.assertFalse(app.photographic_metadata({"alt":"A simulated view of a galaxy"}))
+        self.assertLess(app.photo_score(image,{"cosmology":"cooling"},"Big Bang"),0)
+
+    def test_matching(self):
+        a,b,c = (("pair",(i,"Test")) for i in "ABC")
+        slots=[{"source_index":0,"source_sentence":"Test sentence","text":"Test sentence"}]*3
+        self.assertEqual(app.assign_diagrams([[a,b],[a,c],[a,c]],list(enumerate(range(3))),slots),[b,c,a])
+        with self.assertRaises(SceneUnavailable):
+            app.assign_diagrams([[a],[a]],[(0,0),(1,1)],slots)
+
+    def test_api_error_does_not_poison_cache(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(app,"ROOT",Path(tmp)):
+            key="commons-v4|20|test"
+            path=Path(tmp)/"cache"/(hashlib.sha256(key.encode()).hexdigest()+".json")
+            problem={"error":{"code":"cirrussearch-too-busy-error"}}
+            with patch.object(app,"http_json",side_effect=[problem,{"query":{"pages":{}}}]) as remote:
+                with self.assertRaises(app.WikiServiceError):
+                    app.commons_search("test")
+                self.assertFalse(path.exists())
+                path.write_text(json.dumps(problem))
+                self.assertEqual(app.commons_search("test"),[])
+                self.assertIn("query",json.loads(path.read_text()))
+                self.assertEqual(app.commons_search("test"),[])
+                self.assertEqual(remote.call_count,2)
+
+    def test_search_failure_uses_direct_access(self):
+        article = "<p>" + "Earth is a planet with oceans and continents. "*8 + "</p>"
+        replies = [app.WikiServiceError({"code":"cirrussearch-too-busy-error"}),
+                   {"query":{"pages":[{"pageid":1,"title":"Earth"}]}},
+                   {"parse":{"title":"Earth","text":{"*":article}}}]
+        with patch.object(app,"http_json",side_effect=replies) as remote:
+            self.assertEqual(app.wikipedia("Earth","en")[0]["title"],"Earth")
+            self.assertIn("titles=Earth",remote.call_args_list[1].args[0])
+        with patch.object(app,"http_json",side_effect=app.WikiServiceError({"code":"ratelimited"})) as remote:
+            with self.assertRaises(app.WikiServiceError):
+                app.wikipedia("Earth","en")
+            self.assertEqual(remote.call_count,1)
+
+    def test_free_ledger(self):
+        for sku,ceiling in app.VOICE_CEILINGS.items():
+            for used in (ceiling-10,ceiling-9):
+                cursor=Mock()
+                cursor.fetchone.side_effect=[(True,ceiling*2,ceiling*2),(used,)]
+                if used==ceiling-10:
+                    app.check_voice_allowance(cursor,sku,10)
+                else:
+                    with self.assertRaisesRegex(ValueError,"Free monthly"):
+                        app.check_voice_allowance(cursor,sku,10)
+                self.assertIn("FOR UPDATE",cursor.execute.call_args_list[0].args[0])
+        for settings in (None,(False,1000,900),(True,1000,0),(True,1000,2000)):
+            cursor=Mock()
+            cursor.fetchone.side_effect=[settings,(895,)]
+            with self.assertRaises(ValueError):
+                app.check_voice_allowance(cursor,"chirp3_hd",10)
+
+    def test_short_overview_no_tts(self):
+        src=[{"entity_profile":{"id":"Q2"}}]
+        with patch.object(app,"out_of_window_narrations",return_value=set()), \
+             patch.object(app,"completed_narration_plan",return_value=None), \
+             patch.object(app,"plan_script",return_value=[{"text":"Far too short."}]), \
+             patch.object(app,"natural_duration_ms",return_value=9000), \
+             patch.object(app,"google_voice_once") as voice:
+            with self.assertRaisesRegex(ValueError,"too short"):
+                app.prepare_selected_narration(src,"Test","uk","no-job",45)
+            voice.assert_not_called()
+
+    def test_caption_timing(self):
+        text = "Приблизно через 380 тисяч років після Великого Вибуху температура знизилася до 3000 Кельвінів."
+        parts = captions.phrases(text,2)
+        self.assertEqual(" ".join(parts),text)
+        self.assertTrue(any("Великого Вибуху" in part for part in parts))
+        jid=str(uuid.uuid4())
+        with tempfile.TemporaryDirectory() as tmp:
+            raw=Path(tmp)/"whisper.json"
+            raw.write_text("{}")
+            slots=[{"text":text}]
+            self.assertEqual(captions.aligned_cuts(jid,slots,[2],[9000],8600,raw),[[(text,4500),(text,9000)]])
+            with patch.object(captions,"_build_scene_timings",return_value={"scene_timings":[{"end_ms":4750},{"start_ms":4850}]}):
+                cuts=captions.aligned_cuts(jid,slots,[2],[9000],8600,raw)[0]
+                self.assertEqual(cuts,[(parts[0],4800),(parts[1],9000)])
+            srt=Path(tmp)/"captions.srt"
+            self.assertEqual(captions.write_srt(srt,cuts),2)
+            self.assertIn("00:00:04,800 --> 00:00:09,000",srt.read_text())
+            self.assertEqual(captions.write_srt(srt,[("Same",1500),("Same",60000)]),1)
+            self.assertIn("00:01:00,000",srt.read_text())
+
+    def test_new_recording_cannot_reuse_timestamps(self):
+        with patch.object(app,"connect") as db:
+            self.assertIsNone(app.reuse_alignment("no-job","en","Test",[],{"provider_send":True},{}))
+            db.assert_not_called()
+
+
+if __name__=="__main__":
+    unittest.main()

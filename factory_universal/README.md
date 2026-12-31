@@ -4,7 +4,18 @@ Topic and language → source-grounded vertical MP4 with the selected native voi
 
 Studio: https://studio.hodor.com.pl/ — no password.
 
-## Delivery
+## December 31 reliability update
+
+Studio creates narrated MP4s using the existing four voices. A second upper bound inside the ledger transaction caps factory spending at 90% of the recorded free character allowance, at most 900,000 Chirp 3 HD and 3,600,000 WaveNet characters per month. A missing, disabled or exhausted budget stops a send. The ledger only sees usage reserved through this project. Any other use of the same billing account needs to be accounted for separately. The [Google pricing page](https://cloud.google.com/text-to-speech/pricing) lists the free allowances and the charges above them.
+
+A transient Wikimedia JSON error is no longer treated as an empty search result for a day. Direct page and category lookups can still supply licensed images if the search index is busy. Rate limits remain a stop condition. The worker first tries a less dense layout with the same facts, then considers a different narration. It verifies all images before requesting speech, checks each actual recording and refuses to repeat an uncertain send.
+
+The new vertical layout shows synchronized phrases. When a shorter phrase cannot be aligned with the actual recording, the full sentence remains visible. New videos have a UTF-8 SRT companion at `/api/jobs/{id}/captions`. Full attribution is embedded in the MP4 and available in the credits download. Matching cached audio can reuse a previous job's ASR tokens after validation and realignment to the current script.
+
+Run `python3 reliability_checks.py` from the mounted source directory in the runtime alongside the existing checks. It is an offline regression suite. The operating release and the tested cases are described in [the release notes](../docs/CODEX_START_HERE.md).
+
+## Previous delivery history
+
 
 Workflow software can use original labelled diagrams for shots where the worker cannot verify suitable licensed photographs. The worker requires a verified photograph for the opening caption and at least two verified photographs for the mixed storyboard. Hosting scenes supported by the cited source can show licensed server infrastructure with a visible, localized illustration label. The manifest identifies each diagram and its cited revision. [Release evidence](../acceptance/factory-universal/2026-12-02-mixed-scenes/README.md)
 
@@ -50,7 +61,7 @@ Subject CLIP gates remain .24 positive/.015 margin; ASR .95 global/.85 per scene
 
 New adaptations use CC BY-SA 4.0. Compatible Commons media, including CC BY-SA 3.0/4.0, retain their original author/source/license/change notices. NC/ND/unknown media are rejected. MP4 tags embed full attribution; credits.txt and credits.json accompany the output, with /api/jobs/{id}/credits available in Studio. The manifest records sources, licenses, hashes, voice receipts, alignment and renderer gates.
 
-The current Examples view contains the five reviewed outputs. Old tests and failures remain in history. Assistant frame inspection and automated checks do not constitute owner listening approval.
+Reviewed examples are subject to the same retention period as other videos. Old tests and failures remain in history. Assistant frame inspection and automated checks do not constitute owner listening approval.
 
 ## Operation
 

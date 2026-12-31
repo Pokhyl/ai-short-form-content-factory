@@ -22,7 +22,7 @@ POOL=ThreadPoolExecutor(max_workers=1)
 
 def implementation_hashes():
  base=Path(__file__).parent
- return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py')}
+ return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py','cosmology.py','captions.py')}
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def connect():
@@ -55,7 +55,12 @@ def reject_subject(topic,lang,entity_id,note='Owner rejected this source interpr
 
 def public_job(j):
  if not j:return None
- return {k:j[k] for k in ('id','created_at','updated_at','topic','language','duration_s','status','stage','progress','message','error','review_status','review_note')}|{'manifest':j['manifest'],'origin':j.get('origin','user')}
+ result={k:j[k] for k in ('id','created_at','updated_at','topic','language','duration_s','status','stage','progress','message','error','review_status','review_note')}|{'manifest':j['manifest'],'origin':j.get('origin','user')}
+ if j['status']=='ready':
+  from cosmology import origin_question
+  if origin_question(j['topic']) and (j.get('manifest') or {}).get('resolved_entity_id')!='Q323':
+   result['subject_warning']='The source for this older video does not match the Big Bang. Create a new version before sharing.'
+ return result
 def safe_id(x):
  try:return str(uuid.UUID(x))
  except Exception:return None
@@ -164,10 +169,25 @@ def pace_wikimedia_request(host):
   if pause>0:time.sleep(pause)
   WIKI_LAST_REQUEST=time.monotonic()
 
+class WikiServiceError(ValueError):
+ """MediaWiki may return an API error inside a successful HTTP response."""
+ def __init__(self,error):
+  self.reason=error.get('code','unknown') if isinstance(error,dict) else 'unknown'
+  if self.reason in {'ratelimited','actionthrottledtext'}:
+   self.code=429
+  super().__init__('Wikimedia API unavailable: '+str(self.reason)[:80])
+
+def check_wiki_response(data):
+ if isinstance(data,dict) and data.get('error'):raise WikiServiceError(data['error'])
+ return data
+
 def http_json(url,headers=None,timeout=20):
  pace_wikimedia_request((urllib.parse.urlparse(url).hostname or '').lower())
  h={'User-Agent':'UniversalShortFactory/1.0 (https://studio.hodor.com.pl/; educational video research)','Accept':'application/json'};h.update(headers or {})
- with urllib.request.urlopen(urllib.request.Request(url,headers=h),timeout=timeout) as r:return json.loads(r.read(8_000_000).decode('utf-8'))
+ with urllib.request.urlopen(urllib.request.Request(url,headers=h),timeout=timeout) as r:data=json.loads(r.read(8_000_000).decode('utf-8'))
+ if urllib.parse.urlsplit(url).hostname in {'commons.wikimedia.org','www.wikidata.org'} or (urllib.parse.urlsplit(url).hostname or '').endswith('.wikipedia.org'):
+  check_wiki_response(data)
+ return data
 class WikiHTML(HTMLParser):
  VOID={'area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr'}
  SKIP_TAGS={'script','style','table','figure','gallery'}
@@ -235,9 +255,16 @@ class WikiHTML(HTMLParser):
 def cache_fetch(key,fetch):
  cache=ROOT/'cache';cache.mkdir(exist_ok=True);path=cache/(hashlib.sha256(key.encode()).hexdigest()+'.json')
  try:
-  if time.time()-path.stat().st_mtime<86400:return json.loads(path.read_text())
+  if time.time()-path.stat().st_mtime<86400:
+   data=json.loads(path.read_text())
+   if not (isinstance(data,dict) and data.get('error')):return data
  except (OSError,ValueError):pass
- data=fetch();path.write_text(json.dumps(data,ensure_ascii=False));return data
+ data=fetch()
+ if not (isinstance(data,dict) and data.get('error')):
+  tmp=path.with_suffix('.'+uuid.uuid4().hex+'.tmp')
+  try:tmp.write_text(json.dumps(data,ensure_ascii=False));tmp.replace(path)
+  finally:tmp.unlink(missing_ok=True)
+ return data
 def measured_sentence_ms(text,lang):
  def measure():
   folder=ROOT/'tmp'/('speech-plan-'+str(uuid.uuid4()));folder.mkdir(parents=True,exist_ok=True)
@@ -357,7 +384,10 @@ def fit_narration(rows,count,lang,process_intent=False,duration_ms=None,required
  # Natural speech must occupy the requested window; relevance breaks timing ties.
  target=(duration_ms or count*5000)*.95
  def rank(item):
-  return (-abs(item[0]*step-target),item[1][0]) if natural else (item[1][0],item[0])
+  # Within one percentage point of the target, prefer coherent facts to
+  # an incidental sentence that happens to be milliseconds closer.
+  error=abs(item[0]*step-target)
+  return (-max(0,error-target*.01),item[1][0],-error) if natural else (item[1][0],item[0])
  for _,(_,chosen) in sorted(options,key=rank,reverse=True) if accept else [max(options,key=rank)]:
   slots=[{'text':candidates[index][2],'language':lang,'source_index':candidates[index][1],'source_sentence':candidates[index][2],'score':candidates[index][0]} for index in chosen]
   if accept is None or accept(slots):return slots
@@ -422,10 +452,19 @@ def wikipedia(topic,lang):
    if lang=='en':queries.insert(0,(subject+' making',8))
    else:queries.append((subject+' '+stage[lang],8))
    queries.insert(0,(subject+' '+suffix[lang],8))
-  hits=[];seen=set()
+  hits=[];seen=set();search_error=None
   for query,limit in ([] if native_title else queries):
    q=urllib.parse.urlencode({'action':'query','list':'search','srsearch':query,'srlimit':str(limit),'srnamespace':'0','format':'json','formatversion':'2'})
-   data=http_json('https://'+lang+'.wikipedia.org/w/api.php?'+q,timeout=22)
+   try:data=check_wiki_response(http_json('https://'+lang+'.wikipedia.org/w/api.php?'+q,timeout=22))
+   except WikiServiceError as failure:
+    if getattr(failure,'code',None)==429:raise
+    search_error=failure
+    # The search index is separate from direct article access.
+    if not hits:
+     direct=urllib.parse.urlencode({'action':'query','titles':topic,'redirects':1,'prop':'pageprops','format':'json','formatversion':'2'})
+     pages=http_json('https://'+lang+'.wikipedia.org/w/api.php?'+direct,timeout=20).get('query',{}).get('pages',[])
+     hits.extend(page['title'] for page in pages if page.get('pageid') and 'disambiguation' not in page.get('pageprops',{}))
+    break
    for hit in (data.get('query') or {}).get('search') or []:
     title=str(hit.get('title') or '').strip();key=str(hit.get('pageid') or title)
     if title and key not in seen:seen.add(key);hits.append(title)
@@ -452,6 +491,7 @@ def wikipedia(topic,lang):
    hits=[title for title in hits if core_matches(title)==core_set or bool((set(topic_terms(title,lang))-core_set)&method_terms) or (core_matches(title) and re.search(r'manufactur|produc|fabricat|process|produk|wytwarz|proces|производ|изготов|процесс|виробниц|виготов|процес',title,re.I))]
   hits=sorted(hits,key=lambda title:(-max(int(title==joined_target),exact_source_title(topic,title)),-len(core_matches(title)),-int(made and bool(re.search(r'making|manufactur|production|produk|wytwarz|производ|изготов|виробниц|виготов',title,re.I))),hits.index(title)))
   if native_title:hits=[native_title]
+  if not hits and search_error:raise search_error
   if not hits:
    hints=['uk','ru','en','pl'] if re.search('[іїєґІЇЄҐ]',topic) else ['ru','uk','en','pl'] if re.search('[А-Яа-яЁё]',topic) else ['pl','en','ru','uk'] if re.search('[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]',topic) else ['en','pl','ru','uk']
    def foreign_hits(query_lang,brief):
@@ -494,10 +534,12 @@ def wikipedia(topic,lang):
    if len(out)>=6:break
   return out
 def sentences(paragraph):
- abbreviations=r'\b(?:e\.g|i\.e|U\.S|U\.K|Mr|Mrs|Dr|Prof|Inc|Ltd|Corp|Co|im|np|m\.in|m\.st|нар|род|itp|itd|tj|tzn|tzw|ok|godz|proc|por|rys|św|woj|pow|млн|млрд|тис|тыс|т\.е|т\.д|т\.п|гг|рис|ім|ст)\.'
+ abbreviations=r'\b(?:англ|анг|нім|фр|лат|пол|ісп|нем|исп|итал|грец|польск|укр|рос|ang|niem|fr|łac|hiszp|e\.g|i\.e|U\.S|U\.K|Mr|Mrs|Dr|Prof|Inc|Ltd|Corp|Co|im|np|m\.in|m\.st|нар|род|itp|itd|tj|tzn|tzw|ok|godz|proc|por|rys|św|woj|pow|млн|млрд|тис|тыс|т\.е|т\.д|т\.п|гг|рис|ім|ст)\.'
  abbreviations+=r'|\b(?:ul|al|pl)\.(?=\s+[A-ZĄĆĘŁŃÓŚŹŻ])|(?<=\b[12]\d{3} )r\.'
  abbreviations+=r'|(?<=\d\s)(?:а\.\s*[ое]|a\.\s*u)\.(?=\s*[,;])'
- protected=re.sub(abbreviations,lambda match:match.group(0).replace('.',chr(0x2024)),paragraph,re.I)
+ # A parenthetical language, date or acronym must not sever an article lead.
+ protected=re.sub(r'\([^()\n]{1,250}\)',lambda m:m[0].replace('.',chr(0x2024)),paragraph)
+ protected=re.sub(abbreviations,lambda match:match.group(0).replace('.',chr(0x2024)),protected,flags=re.I)
  protected=re.sub(r'(?<!\w)([A-ZА-ЯІЇЄҐ])\.(?=\s+[A-ZА-ЯІЇЄҐ])',lambda match:match.group(1)+chr(0x2024),protected)
  return [part.replace(chr(0x2024),'.') for part in re.split(r'(?<=[.!?])\s+',protected.strip())]
 
@@ -623,6 +665,15 @@ def grounding_terms(text,lang):
  return {term[:4] if lang!='en' else term for term in topic_terms(text,lang)}
 
 def context_dependent_sentence(text):
+ # Detached continuations and strings of precision measurements
+ # often fit the timer but make poor standalone spoken explanations.
+ if re.match(r'^(?:При этом|При цьому|Із цього|Зокрема|В частности|По этой причине|З цієї причини|In this case|For this reason|W tym przypadku|Ponadto)\b',text,re.I):return True
+ if re.search(r'±|\d+[,.]\d{4,}\b',text) or len(re.findall(r'\b\d+(?:[,.]\d+)?\b',text))>4:return True
+ stems=[w[:6] for w in re.findall(r'[^\W\d_]{6,}',text.casefold())]
+ if any(stems.count(stem)>=4 for stem in set(stems)):return True
+ # Comparisons to omitted examples and editorial signposts do not stand alone.
+ omitted=r'\b(?:even more (?:\w+ ){0,2}(?:examples|variants|forms|cases|versions)|as (?:noted|mentioned|discussed|described|shown) (?:above|below|earlier)|see (?:also|below|above)|discussed (?:below|later)|in the next section|як (?:вже )?згадувалося|розглядається далі|як зазначено вище|как (?:уже )?упоминалось|рассматривается далее|см\. выше|jak wspomniano|omówion\w* (?:dalej|poniżej))\b'
+ if re.search(omitted,text,re.I):return True
  # Source paragraphs may refer to material omitted from a short video.
  leading=r'^(?:pozostał\w* częś\w*|поверх (?:цієї |такої )?маси|поверх (?:этой |такой )?массы|решта|остальн\w* часть|the remaining part|był on|była ona|byli oni|były one|ось чому|вот почему|that is why|that.s why|dlatego|згодом|пізніше|затем|впоследствии|subsequently|later|potem|następnie|the (?:outcome|result|wooden frame)\b|finally|lastly|unfortunately|according to some|according to many|furthermore|moreover|however|another|other|therefore|thus|in addition|for example|examples? include|another example|нарешті|на жаль|за оцінкою|по мнению|według niektórych|наостанок|крім того|однак|але|проте|зрештою|інше|інша|інший|отже|таким чином|наприклад|наконец|кроме того|однако|другое|другой|другая|следовательно|таким образом|например|wreszcie|ponadto|jednak|zatem|na przykład|na koniec)\b'
  references=r'\b(?:цього|цієї|цих|цим|цими|цій|этими|цей|ця|цю|ці|їх|її|його|такі|таких|такого|такої|така|такою|этой|этого|этих|такие|таких|такая|такой|такую|такое|tych|tej|tego|takie|takich|this|these|those|such)\b'
@@ -1063,8 +1114,13 @@ def source_slots(sources,topic,count,lang='en',duration_s=None,excluded_narratio
        target_ms>=30000 and not any(collapse_mechanism(slot['text']) for slot in expanded))):return False
    return narration_digest(lang,expanded) not in excluded_narrations and (
     not (stellar_travel or causal_scope) or script_covers_identifier_scope(sources,topic,lang,expanded))
-  if definition or scope or stellar_travel or causal_scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
-   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening and not stellar_travel else None,natural=bool(definition or stellar_travel or causal_scope),scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations or stellar_travel or causal_scope or black_hole_formation else None,distinct_diagrams=distinct_diagrams)
+  timed_overview=bool(definition or stellar_travel or causal_scope or source_overview_mode(sources))
+  # A single remaining fact is still useful to the research layer.
+  # The independent pre-synthesis duration gate applies even in this case.
+  if timed_overview and len(all_rows)==count==1 and not (scope or definition or stellar_travel or causal_scope or excluded_narrations):
+   return ordered(chosen) if natural_duration_ms(chosen[0]['text'],lang)<=target_ms else []
+  if timed_overview or scope or sum(measured_sentence_ms(slot['text'],lang) for slot in chosen)>target_ms-100:
+   chosen=fit_narration(all_rows,count,lang,process_intent,target_ms,required_sentence=opening[2] if opening and not stellar_travel else None,natural=timed_overview,scope=scope if len(scope)<=4 else (),accept=new_narration if excluded_narrations or stellar_travel or causal_scope or black_hole_formation else None,distinct_diagrams=distinct_diagrams)
   return ordered(chosen)
 def source_cache_key(topic,lang):
  version='v16' if re.match(r'^\s*(?:как|як)\s',topic,re.I) else 'v15' if lang=='en' and manufacturing_intent(topic) else 'v14'
@@ -1209,10 +1265,11 @@ def occupational_research(topic,lang,duration):
  return [source]
 
 def load_sources(topic,lang,duration=None):
- if re.fullmatch(r'(?:как (?:образовалась|возникла) вселенная|як (?:утворився|виник) всесвіт|how did the universe (?:form|begin)|jak powstał wszechświat)[ ?.!]*',topic.strip(),re.I):
-  title={'en':'Big Bang','pl':'Wielki Wybuch','uk':'Великий вибух','ru':'Большой взрыв'}[lang]
+ from cosmology import origin_question,TITLES
+ if origin_question(topic):
+  title=TITLES[lang]
   sources=load_wikipedia_sources(title,lang,duration)
-  if sources and sources[0]['title'].casefold()==title.casefold():
+  if sources and sources[0].get('entity_profile',{}).get('id')=='Q323' and sources[0]['title'].casefold()==title.casefold():
    return [{**sources[0],'question_topic':title,'primary_question_source':True}]
   return []
  if stellar_travel_question(topic):
@@ -1364,6 +1421,10 @@ def identifier_scope(sources,topic,lang):
  return identifier_scope_terms(scope,lang)-identifier_scope_terms(identifier,lang)
 
 def script_covers_identifier_scope(sources,topic,lang,slots):
+ if sources and sources[0].get('primary_question_source'):
+  from cosmology import UNIVERSE,HOT,DENSE,EXPAND,matches
+  first=slots[0]['text'] if slots else ''
+  return matches(first,UNIVERSE) and (matches(first,HOT,DENSE) or matches(first,EXPAND))
  if sources and sources[0].get('stellar_travel_question'):
   return set().union(*(stellar_travel_evidence(slot['text']) for slot in slots))=={'distance','obstacle'}
  if sources and sources[0].get('causal_question_terms'):
@@ -1375,6 +1436,10 @@ def script_covers_identifier_scope(sources,topic,lang,slots):
  return identifier_scope(sources,topic,lang)<=identifier_scope_terms(' '.join(slot['text'] for slot in slots),lang)
 
 def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=()):
+ if sources and sources[0].get('primary_question_source'):
+  from cosmology import origin_plan
+  timeline=origin_plan(sources[0],lang,duration,int(max_beats or duration//5),excluded_narrations,sys.modules[__name__])
+  if timeline:return timeline
  if sources and sources[0].get('operational_steps'):
   from operational_examples import plans
   candidates=[]
@@ -1411,7 +1476,10 @@ def plan_script(sources,topic,lang,duration,max_beats=None,excluded_narrations=(
      plans.append((abs(predicted-duration*950),abs(count-preferred),-sum(slot.get('score',0) for slot in expanded),expanded))
    elif script_covers_identifier_scope(sources,topic,lang,slots) and (
        not excluded_narrations or narration_digest(lang,slots) not in excluded_narrations):return slots
- if plans:return min(plans,key=lambda row:row[:3])[3]
+ if plans:
+  # Score relevance alongside timing inside a narrow window. Use average
+  # evidence score to avoid rewarding extra beats just for their count.
+  return min(plans,key=lambda row:(max(0,row[0]-duration*15),row[2]/len(row[3]),row[0],row[1]))[3]
  if sources and not process_intent and not identifier and not sources[0].get('question_topic') and not sources[0].get('strict_translated_scope') and not formation_request(sources,topic):
   canonical=sources[0]['title']
   if canonical.casefold()!=topic.casefold():
@@ -1518,9 +1586,16 @@ def commons_photo_candidates(data,query):
    found.append({'provider':'commons','categories':[category['title'] for category in page.get('categories',[])],'id':str(page['pageid']),'alt':plain_metadata(page.get('title',''))+' '+get('ImageDescription'),'depiction':plain_metadata(page.get('title','')),'query':query,'url':url,'original_url':original_url,'original_size':original_size,'original_pixels':pixels,'source_url':source,'creator':get('Artist') or get('Credit') or 'Wikimedia Commons','creator_url':im.get('descriptionurl') or source,'width':width,'height':height,'license':license_name,'license_url':license_url,'changes':'resized and composited with narration captions'})
  return found
 
+def category_photos(category):
+ def retrieve():
+  params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'generator':'categorymembers','gcmtitle':'Category:'+category,'gcmtype':'file','gcmlimit':50})
+  return check_wiki_response(http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=20))
+ data=cache_fetch('commons-category-files-v1|'+category,retrieve)
+ return commons_photo_candidates(data,'Category:'+category)
+
 def commons_search(query,limit=20):
  params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'generator':'search','gsrsearch':query+' filetype:bitmap','gsrnamespace':6,'gsrlimit':max(1,min(50,int(limit)))})
- data=cache_fetch('commons-v4|'+str(limit)+'|'+query,lambda:http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=25))
+ data=cache_fetch('commons-v4|'+str(limit)+'|'+query,lambda:check_wiki_response(http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=25)))
  return commons_photo_candidates(data,query)
 
 def indexed_commons_titles(results):
@@ -1569,24 +1644,39 @@ def article_photo_candidates(source):
   return [{**row,'article_media_revision':reference} for row in commons_photo_candidates(data,reference)]
  return cache_fetch('article-commons-v1|'+reference,retrieve)
 
+def planet_galleries(profile):
+ if not named_astronomical_subject(profile) or not re.search(r'\b(?:planet|moon|satellite)\b',profile.get('visual_description',''),re.I):return ()
+ name=profile.get('name','')
+ if not name or profile.get('commons_category','').casefold() not in {name.casefold(),name.casefold()+' (planet)',name.casefold()+' (moon)'}:return ()
+ return ('Featured pictures of '+name,name+' landscapes','Panoramic photographs of '+name)
+
+def institutional_gallery_photo(photo,profile):
+ # A direct Commons membership plus an institutional description may identify
+ # mission filenames that contain only a camera serial and exposure ID.
+ if not institutional_astronomical_photo(photo):return False
+ groups=planet_galleries(profile)
+ return any('Category:'+group in photo.get('categories',[]) for group in groups)
+
 def source_photo_supplement(source):
  profile=source.get('entity_profile',{})
- if not profile or profile.get('kind')=='human' or source.get('photo_supplement_loaded'):return False
+ if not profile or source.get('photo_supplement_loaded'):return False
  if not source.get('article_media_loaded'):
   for photo in article_photo_candidates(source):DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
   source['article_media_loaded']=True
  category=profile.get('commons_category')
  if category:
-  category_title='Category:'+category
-  def retrieve():
-   params=urllib.parse.urlencode({**COMMONS_IMAGE_FIELDS,'generator':'categorymembers','gcmtitle':category_title,'gcmtype':'file','gcmlimit':50})
-   data=http_json('https://commons.wikimedia.org/w/api.php?'+params,timeout=20)
-   return commons_photo_candidates(data,category_title)
-  for photo in cache_fetch('commons-category-photos-v1|'+category,retrieve):
-   candidate=DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
-   # A file returned by the category-member generator is an exact member,
-   # even when the separate category property is paginated out of this response.
-   candidate['categories']=list(dict.fromkeys([*candidate.get('categories',[]),category_title]))
+  categories=[category]
+  # Search can be unavailable while direct category and revision lookups
+  # still work. Add one bounded city view, keeping native place verification.
+  if named_place_subject(profile) and re.search(r'\b(?:city|town|capital)\b',profile.get('visual_description',''),re.I):
+   categories.append('Aerial photographs of '+category)
+  categories.extend(planet_galleries(profile))
+  for group in categories:
+   category_title='Category:'+group
+   for photo in category_photos(group):
+    candidate=DISCOVERED_PHOTOS.setdefault((photo['provider'],photo['id']),photo)
+    # A direct category membership can be paginated out of prop=categories.
+    candidate['categories']=list(dict.fromkeys([*candidate.get('categories',[]),category_title]))
  source['photo_supplement_loaded']=True
  return True
 
@@ -1806,6 +1896,7 @@ def incidental_place_event(text,topic,profile):
  return bool(named_place_subject(profile) and not re.search('|'.join((event,date,historical_brief,historic_assembly)),topic,re.I)
              and not century_labels(topic)
              and (re.search(early_year,text,re.I) or re.search(historic_assembly,text,re.I)
+                  or re.search(r'\b(?:world war|[iі]{1,2} wojn\w*|світов\w* війн\w*|миров\w* войн\w*|lokacja miasta)\b',text,re.I)
                   or any(century<20 for century in century_labels(text))
                   or (re.search(date,text) and re.search(event,text,re.I))))
 
@@ -1940,6 +2031,7 @@ def photographic_metadata(p,painting_scene=False):
  description=p.get('alt','').removeprefix(title).strip()
  overlays=r'\b(?:added (?:text |color(?:ed)? )?(?:labels|arrows)|(?:modified|marked|overlaid) (?:the )?(?:image |photo(?:graph)? )?with (?:text |color(?:ed)? )?(?:labels|arrows))\b'
  if re.search(overlays,description+' '+p.get('creator',''),re.I):return False
+ if re.search(r'\b(?:simulated (?:view|image|photo)|computer simulation|annotations?|conceptual (?:view|map|image)|compass and scale)\b',title+' '+description[:350],re.I):return False
  if re.search(r'\b(?:annotated|labeled|labelled|infographic|montage|multi.panel|before(?:[ _-]+and)?[ _-]+after)\b',title,re.I):return False
  nonphoto=r'\b(?:shows?|showing|displays?|plots?|depicts?) (?:a |an |the )?(?:spectrum|(?:light.?curve|spectral|intensity) plot|graph)\b|\b(?:inset(?: [a-z-]+){0,2} images?|series of [a-z]+ panels)\b|\[(?:top|bottom) (?:left|right)\]'
  if re.search(nonphoto,description[:950],re.I):return False
@@ -2086,14 +2178,24 @@ def discover_photos(topic,lang,slots,visual_rejections=0):
   from operational_examples import PHOTO_RULES
   queries=list(dict.fromkeys(query for slot in slots for query in PHOTO_RULES[slot['operation']][0]))
   commons_limit=max(commons_limit,len(SEARCH_QUERIES['commons'])+len(queries))
+ if any(slot.get('cosmology') for slot in slots):
+  from cosmology import DEEP_FIELDS
+  for category in DEEP_FIELDS:
+   for photo in category_photos(category):pool.setdefault((photo['provider'],photo['id']),photo)
+  queries=[]
  for query in queries:
   key=query.casefold().strip()
+  if key in SEARCH_QUERIES['commons'] and (pool or slots[0].get('search_unavailable')):continue
+  if slots[0].get('search_unavailable'):break
   if key not in SEARCH_QUERIES['commons'] and len(SEARCH_QUERIES['commons'])>=commons_limit:continue
   SEARCH_QUERIES['commons'].add(key)
   try:
    for candidate in commons_search(query,limit=50 if profile.get('kind')=='human' or (slots and slots[0].get('source_driven')) else 20):pool.setdefault((candidate['provider'],candidate['id']),candidate)
   except Exception as e:
    if getattr(e,'code',None) in {429,503}:raise
+   if isinstance(e,WikiServiceError):
+    for slot in slots:slot['search_unavailable']=True
+    errors.append(str(e));break
    errors.append('Commons: '+str(e))
  if not pool:raise ShotCapacityError('; '.join(errors) or 'No photo candidates found')
  DISCOVERED_PHOTOS.update(pool)
@@ -2233,6 +2335,9 @@ def depicted_process_equipment(photo,slot):
 def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
+ if slot.get('cosmology'):
+  from cosmology import observation_score
+  return observation_score(p) if slot['cosmology']=='galaxies' and institutional_astronomical_photo(p) else -1
  if slot.get('stellar_scene'):
   return 20 if stellar_scene_photo(p,slot['stellar_scene']) else -1
  if slot.get('causal_question'):
@@ -2318,12 +2423,20 @@ def photo_score(p,slot,topic):
  if black_hole_subject(profile):return 18 if black_hole_observation(p,slot.get('stellar_black_hole')) else -1
  if named_place_subject(profile):
   if not place_identity(p,profile):return -1
+  # A dated archival event does not illustrate today's city. Restrict
+  # historical images to matching dates.
+  title=p.get('depiction','')
+  dated=set(re.findall(r'(?<!\d)(?:18\d\d|19[0-7]\d)(?!\d)',title))
+  if dated and not any(year in slot['text'] for year in dated):return -1
+  if re.search(r'\b(?:after the war|wartime|postwar|during the war|marching|defilada|pochód)\b',p.get('alt','')[:250],re.I):return -1
   detail=slot.get('place_detail_query')
   features=slot.get('place_features',[])
   if not features and detail and p.get('query')!=detail:return -1
   if features and not set(features)<=set(place_scene_features(p.get('alt','')+' '+' '.join(semantic_categories(p)))):return -1
-  return 2*len(set(tokens(slot['text']+' '+slot.get('visual_title','')))&set(tokens(p.get('alt',''))))+(.5 if p['height']>=p['width'] else 0)
+  overview=bool(re.search(r'\b(?:skyline|panorama|aerial|from above|z lotu ptaka)\b',p.get('alt','')[:250],re.I))
+  return 2*len(set(tokens(slot['text']+' '+slot.get('visual_title','')))&set(tokens(p.get('alt',''))))+(.5 if p['height']>=p['width'] else 0)+3*overview
  if named_astronomical_subject(profile):
+  if re.search(r'\b(?:with labels|fig(?:ure)?[ _.-]?\d+|satellite montage|comparison|multi.frame|size comparison|spectrogram|annotations?|arrows? point)\b',p.get('depiction','')+' '+p.get('alt','')[:300],re.I):return -1
   if p.get('provider')!='commons':return -1
   if not re.search(r'\b(?:NASA|ESA|JPL|Hubble|STScI|ESO|USGS|NOIRLab|NAOJ|JAXA|ISRO|CNSA)\b',p.get('creator','')+' '+p.get('alt',''),re.I):return -1
   if re.search(r'\b(?:astronaut|cosmonaut|spacesuit|space suit|simulation|simulated|concept|analogue|analog|rendering)\b',p.get('alt',''),re.I):return -1
@@ -2346,6 +2459,7 @@ def photo_score(p,slot,topic):
   names=[topic]+slot.get('topic_aliases',[])
   groups=[set(topic_terms(name,'en'))-{'energy','power','system','process','technology','science','history','type','method','production','manufacturing'} for name in names]
   category_identity=concept and any(group and group<=set(tokens(category)) for category in semantic_categories(p) for group in groups)
+  if named_astronomical_subject(profile) and institutional_gallery_photo(p,profile):category_identity=True
   if not any(group and group<=meta for group in groups) and not supported_concept and not category_identity and not insect_profile:return -1
  if not process_topic and not slot.get('source_driven') and p.get('provider')=='pixabay' and len(anchors)>1 and not any(group and group<=set(tokens(tag)) for group in groups for tag in depiction.split(',')):return -1
  if p.get('provider') in {'pixabay','pexels'} and re.search(r'\b(?:fantasy|sci[ -]?fi|digital art|3d render|ai[ -]generated)\b',depiction,re.I):return -1
@@ -2405,6 +2519,10 @@ def release_pixel_verifier():
  trim=getattr(CDLL(None),'malloc_trim',None)
  if trim is not None:trim(0)
 def pixel_check(raw,topic,slot,candidate=None):
+ if slot.get('cosmology')=='galaxies':
+  return get_pixel_verifier().check(raw,'a deep field telescope photograph of distant galaxies',set(),'',[],topic,
+   extra_positives=['Many galaxies of different sizes in a dark star field observed by a space telescope.','Hubble Space Telescope image of a cluster of distant galaxies.'],
+   extra_negatives=['A diagram, simulated image, labelled chart or graphic with text.','A photo of telescope hardware.','An explosion or fireworks on Earth.'])
  if slot.get('stellar_scene'):
   scene=slot['stellar_scene']
   if scene['kind'] in {'star field','star observation'}:
@@ -2533,6 +2651,7 @@ def photo_audit_context(topic,slot):
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
  if slot.get('hosting_photo'):context['hosting_photo']=True
  if slot.get('operation'):context['operation']=slot['operation']
+ if slot.get('cosmology'):context['cosmology']=slot['cosmology']
  if slot.get('stellar_scene'):context['stellar_scene']=slot['stellar_scene']
  if slot.get('general_process_material'):context['process_material']=slot['general_process_material']
  return hashlib.sha256(json.dumps(context,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -2609,38 +2728,50 @@ def wrap(text,face,width=916):
   else:cur=(cur+' '+word).strip()
  if cur:lines.append(cur)
  return lines
-def make_card(raw,caption,dest,credit=None):
+def make_card(raw,caption,dest,credit=None,position=None):
+ credit=credit or {}
  with Image.open(raw) as src:
   im=ImageOps.exif_transpose(src).convert('RGB')
-  if min(im.size)<320:raise ValueError('photo resolution too small')
-  bg=Image.new('RGB',(1080,1920),(7,13,23))
-  for size in range(40,23,-2):
-   face=font(size,True);lines=wrap(caption,face);line_height=size+12
-   if len(lines)*line_height<=300:break
-  else:raise ValueError('complete caption cannot fit in the readable caption area')
-  caption_top=1880-64-len(lines)*line_height
-  top=185 if credit and credit.get('context_label') else 95 if credit and credit.get('provider')=='commons' else 0
-  height=caption_top-12-top
-  fg=ImageOps.contain(im,(1080,height),method=Image.Resampling.LANCZOS)
-  bg.paste(fg,((1080-fg.width)//2,top+(height-fg.height)//2))
-  layer=Image.new('RGBA',(1080,1920),(0,0,0,0));d=ImageDraw.Draw(layer)
-  if credit and credit.get('provider')=='commons':
-   attribution='Media: '+credit['creator']+' | '+credit['license']+' | '+credit['source_url']
-   if credit.get('license_url'):attribution+=' | '+credit['license_url']
-   attribution+=' | Resized, captioned'
-   credit_lines=wrap(attribution,font(16),996)
-   if len(credit_lines)>4:raise ValueError('photo credit is too long for complete readable attribution')
-   d.rectangle((32,4,1048,92),fill=(7,13,23,235))
-   for index,line in enumerate(credit_lines):d.text((42,8+index*20),line,font=font(16),fill='white')
-  if credit and credit.get('context_label'):
-   d.rounded_rectangle((32,104,1048,176),radius=18,fill=(7,13,23,245))
-   d.text((56,124),credit['context_label'],font=font(27,True),fill='white')
-  d.rounded_rectangle((42,caption_top,1038,1880),radius=38,fill=(7,13,23,224),outline=(255,255,255,50),width=2)
-  y=caption_top+32
-  for line in lines:d.text((82,y),line,font=face,fill='white');y+=line_height
-  d.text((42,1882),'Adaptation: CC BY-SA 4.0 | https://creativecommons.org/licenses/by-sa/4.0/',font=font(15),fill='white')
-  d.text((42,1900),'Text: Wikimedia contributors. Full authors, sources and changes are embedded in MP4 credits.',font=font(15),fill='white')
-  Image.alpha_composite(bg.convert('RGBA'),layer).convert('RGB').save(dest,'JPEG',quality=88,optimize=True)
+ if min(im.size)<320:raise ValueError('photo resolution too small')
+ bg=Image.new('RGB',(1080,1920),'#080e19')
+ d=ImageDraw.Draw(bg)
+ for size in range(60,25,-2):
+  face=font(size,True);lines=wrap(caption,face,906);line_height=size+13
+  if len(lines)*line_height<=336:break
+ else:raise ValueError('complete caption cannot fit in the readable caption area')
+ caption_top=1540-len(lines)*line_height//2
+ bottom=min(1360,caption_top-52)
+ top=168
+ fg=ImageOps.contain(im,(1080,bottom-top),method=Image.Resampling.LANCZOS)
+ bg.paste(fg,((1080-fg.width)//2,top+(bottom-top-fg.height)//2))
+ if position:
+  index,count=position
+  d.text((1014,103),f'{index:02} / {count:02}',font=font(29,True),anchor='rm',fill='#a5b4c8')
+  for i in range(count):
+   start=65+i*950/count
+   d.rectangle((start,49,start+950/count-7,54),fill='#82e2d4' if i<index else '#273748')
+ title=credit.get('context_label') or credit.get('article_title','').removesuffix(' — Wikidata')
+ if title:
+  title=' '.join(title.replace(chr(0x301),'').split())
+  head=font(30,True)
+  if head.getlength(title)>790:
+   while title and head.getlength(title+'…')>790:title=title[:-1]
+   title=title.rstrip()+'…'
+  d.text((65,103),title,font=head,anchor='lm',fill='#82e2d4')
+ for i,line in enumerate(lines):
+  d.text((540,caption_top+line_height*(i+.5)),line,anchor='mm',font=face,fill='#f7f9ff')
+ # Compact on-frame credit. Full author strings, source URLs, licenses and
+ # modification notices are preserved verbatim in MP4 and companion credits.
+ if credit.get('provider')=='commons':
+  author=' '.join(credit['creator'].split())
+  if font(21).getlength(author)>620:author='Wikimedia Commons · #'+credit.get('id','')
+  attribution=author+'   /   '+credit['license']
+ else:attribution='Universal Video Factory   /   CC BY-SA 4.0'
+ for i,line in enumerate(wrap(attribution,font(21),940)):
+  d.text((540,1768+i*26),line,font=font(21),anchor='mm',fill='#b1c0d0')
+ d.text((540,1842),'CC BY-SA 4.0    ·    Full credits in MP4 metadata',font=font(20),fill='#8b9eb6',anchor='mm')
+ bg.save(dest,'JPEG',quality=92,optimize=True,subsampling=0)
+
 class ImageServiceError(RuntimeError):
  def __init__(self,status,url=''):
   host=urllib.parse.urlparse(url or '').hostname
@@ -2698,7 +2829,7 @@ def google_connection_status(force=False):
     result.update(code='GOOGLE_RECONNECT_REQUIRED',message='Reconnect Google account to restore narration.')
    elif receipt.get('error_reason')=='ACCESS_TOKEN_SCOPE_INSUFFICIENT':
     result.update(code='GOOGLE_RECONNECT_REQUIRED',message='Reconnect Google account with the required Cloud access.')
-   elif isinstance(receipt.get('status'),int) and 200<=receipt['status']<500:
+   elif isinstance(receipt.get('status'),int) and 200<=receipt['status']<300:
     result.update(ready=True,code='READY',message='')
   except (OSError,ValueError,TypeError):pass
   result['checked_at']=time.time()
@@ -2718,6 +2849,23 @@ def cached_native_voice(voice,digest):
    return audio,audit
  except (OSError,ValueError,TypeError,AttributeError):pass
  return None
+
+# Local ceiling remains below the Google free allowance even if a ledger
+# setting is raised accidentally. Both checks use the same locked SQL row.
+VOICE_CEILINGS={'chirp3_hd':900_000,'wavenet':3_600_000}
+
+def check_voice_allowance(cur,sku,quantity):
+ if sku not in VOICE_CEILINGS or quantity<=0:raise ValueError('Unknown free voice allowance')
+ cur.execute("""SELECT enabled,free_limit,internal_limit FROM factory.provider_budget_limits
+                WHERE provider='google_cloud_tts' AND sku_family=%s AND usage_unit='characters' FOR UPDATE""",(sku,))
+ row=cur.fetchone()
+ if not row or not row[0] or not row[1] or not row[2]:
+  raise ValueError('Free voice allowance unavailable. No synthesis request sent.')
+ cap=min(VOICE_CEILINGS[sku],row[1]*9//10,row[2])
+ cur.execute("""SELECT coalesce(sum(amount),0) FROM factory.provider_usage_ledger
+                WHERE provider='google_cloud_tts' AND sku_family=%s AND usage_unit='characters'
+                AND state IN ('reserved','committed') AND period_start=date_trunc('month',CURRENT_DATE)::date""",(sku,))
+ if cur.fetchone()[0]+quantity>cap:raise ValueError('Free monthly voice limit reached. No synthesis request sent.')
 
 def google_voice_once(lang,text,jid,attempt):
  import psycopg
@@ -2740,6 +2888,7 @@ def google_voice_once(lang,text,jid,attempt):
  try:
   with psycopg.connect(SETTINGS['database_url'],connect_timeout=5,options='-c statement_timeout=5000') as pg:
    with pg.cursor() as cur:
+    check_voice_allowance(cur,sku,len(spoken))
     cur.execute("SELECT factory.reserve_provider_usage(%s,'google_cloud_tts',%s,'characters',date_trunc('month',CURRENT_DATE)::date,%s,%s,%s::jsonb)",(key,sku,len(spoken),jid,json.dumps({'stage':'universal_selected_voice','attempt':attempt,'voice':voice})))
     cur.execute('SELECT factory.commit_provider_usage(%s,NULL)',(key,))
   with connect() as c:c.execute("UPDATE voice_attempts SET state='sent' WHERE job_id=? AND attempt=?",(jid,attempt))
@@ -2927,12 +3076,13 @@ def distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,di
  return [],planning_seconds
 
 def scene_narration_floor(sources,topic,duration):
- if manufacturing_intent(topic) or (sources and (sources[0].get('source_type')=='government occupation' or sources[0].get('occupational_duties_only'))):
+ if source_overview_mode(sources) or manufacturing_intent(topic) or (sources and (sources[0].get('source_type')=='government occupation' or sources[0].get('occupational_duties_only'))):
   return duration*750
  return 0
 
 def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen=(),direction=1):
  from storyboard import SceneUnavailable,phrase_in
+ tried=set()
  for planning_attempt in range(20):
   if not slots:raise IllustratedNarrationUnavailable('No complete source narration with enough scene-matched media')
   try:
@@ -2948,6 +3098,11 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
    if jid:update(jid,stage='visuals',message='Image service temporarily unavailable; delayed retry '+str(IMAGE_SERVICE_RETRIES)+' of 2')
    time.sleep(5*IMAGE_SERVICE_RETRIES)
   except SceneUnavailable as error:
+   # No repeat of an identical failed layout once image discovery has
+   # stopped growing. Transient transport failures have their own policy.
+   key=(narration_digest(lang,slots),len(DISCOVERED_PHOTOS),len(SEARCH_QUERIES['commons']),bool(sources[0].get('schematic_plan')))
+   if key in tried:raise IllustratedNarrationUnavailable('The available photos cannot cover this script. Try a shorter duration.') from error
+   tried.add(key)
    source=sources[error.source_index]
    excluded=source.setdefault('excluded_visual_sentences',[])
    source.setdefault('visual_planning_rejections',[]).append({'source_sentence':error.source_sentence,'reason':str(error),'visual_target':error.visual_target})
@@ -2955,6 +3110,8 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
    if jid:
     folder=RENDER/jid;folder.mkdir(parents=True,exist_ok=True)
     draft=folder/'planning-rejections.tmp';draft.write_text(json.dumps({'implementation_hashes':implementation_hashes(),'rejections':[row for item in sources for row in item.get('visual_planning_rejections',[])]},ensure_ascii=False));draft.replace(folder/'planning-rejections.json')
+   if source.get('search_unavailable') and not DISCOVERED_PHOTOS:
+    raise WikiServiceError({'code':'search-unavailable'})
    if error.source_sentence in excluded:raise
    excluded.append(error.source_sentence)
    # If a linked subject has no suitable media, do not repeatedly choose
@@ -2970,6 +3127,44 @@ def prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots
    if seen or (not slots and source_overview_mode(sources)) or (minimum and (not slots or natural_duration_ms(' '.join(slot['text'] for slot in slots),lang)<minimum)):
     slots,planning_seconds=distinct_narration_plan(sources,topic,lang,duration,planning_seconds,seen,direction,minimum_estimate=minimum)
  raise IllustratedNarrationUnavailable('Scene planning exhausted its bounded source alternatives before synthesis')
+
+def reuse_alignment(jid,lang,script,scene_inputs,measured,source):
+ """Recompute all timings for the current beats using the same recording.
+ Only a previous successful job with matching audio and ASR receipt qualifies.
+ """
+ if not measured.get('reused_completed_audio') or measured.get('provider_send') is not False:return None
+ sha=measured['audio_sha256']
+ if not re.fullmatch('[a-f0-9]{64}',sha):return None
+ with connect() as db:
+  rows=db.execute("""SELECT j.id FROM voice_attempts v JOIN jobs j ON v.job_id=j.id
+   WHERE j.language=? AND j.status='ready' AND j.review_status!='changes_requested'
+    AND v.voice=? AND v.text_sha256=? AND v.state='measured'
+    AND json_extract(j.manifest,'$.narration.sha256')=?
+    AND json_extract(v.receipt,'$.audio_sha256')=? ORDER BY j.rowid DESC LIMIT 5""",
+   (lang,SELECTED_VOICES[lang][1],measured['text_sha256'],sha,sha)).fetchall()
+ from alignment_core import _build_scene_timings
+ from schematics import transcript_aliases
+ aliases=transcript_aliases(source,lang,script) if source.get('schematic_plan') else {}
+ for row in rows:
+  prior=safe_id(row['id'])
+  if not prior or prior==jid:continue
+  folder=DATA/'alignments'/prior
+  try:
+   receipt=json.loads((folder/'final.json').read_text())
+   if any(receipt.get(k)!=v for k,v in {'status':'ready','job_id':prior,'language_code':lang,
+          'audio_sha256':sha,'audio_duration_ms':measured['duration_ms']}.items()):continue
+   path=folder/'whisper.json'
+   if not 0<path.stat().st_size<=2_000_000:continue
+   raw=path.read_bytes()
+   timings=_build_scene_timings(script,scene_inputs,json.loads(raw),measured['duration_ms'],observed_aliases=aliases)
+  except (OSError,ValueError,TypeError,KeyError):continue
+  here=DATA/'alignments'/jid;here.mkdir(parents=True,exist_ok=True)
+  result={**timings,'status':'ready','job_id':jid,'language_code':lang,'audio_sha256':sha,
+          'audio_duration_ms':measured['duration_ms'],'reused_whisper_tokens':True}
+  (here/'whisper.json').write_bytes(raw)
+  (here/'final.json').write_text(json.dumps(result,ensure_ascii=False))
+  return result
+ return None
 
 def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None):
  # Change complete source sentences after a measured miss, never the voice or playback rate.
@@ -3026,23 +3221,25 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
  scene_inputs=[{'scene_uuid':str(uuid.uuid5(uuid.UUID(jid),'spoken:'+str(i))),'scene_key':str(i),'narration':slot.get('spoken_text',slot['text'])} for i,slot in enumerate(slots)]
  payload={'language_code':lang,'narration':script,'audio_sha256':measured['audio_sha256'],'audio_duration_ms':actual,'scenes':scene_inputs}
  update(jid,stage='alignment',progress=55,message='Aligning captions to the exact selected voice recording')
- request=urllib.request.Request(WORKER+'/alignments/'+jid,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='POST')
- try:
-  with urllib.request.urlopen(request,timeout=240) as response:alignment=json.loads(response.read(2_000_000))
- except urllib.error.HTTPError as error:
-  try:failure=json.loads(error.read(4000))
-  except (ValueError,AttributeError):failure={}
-  message=failure.get('message','')
-  raw_alignment=DATA/'alignments'/jid/'whisper.json'
-  from schematics import transcript_aliases
-  aliases=transcript_aliases(sources[0],lang,script) if sources[0].get('schematic_plan') else {}
-  tokenizer_issue='lexical tokens do not reconstruct' in message
-  alias_issue=bool(aliases and ('lexical coverage below' in message or 'lexical alignment coverage below' in message))
-  if error.code!=422 or not (tokenizer_issue or alias_issue) or not raw_alignment.is_file():raise ValueError('Narration alignment failed: '+(message or 'HTTP '+str(error.code))) from error
-  from alignment_core import _build_scene_timings
-  recovered=_build_scene_timings(script,scene_inputs,json.loads(raw_alignment.read_text()),actual,observed_aliases=aliases)
-  alignment={'status':'ready','audio_sha256':measured['audio_sha256'],**recovered,'tokenizer_recovery':'strict local lexical alignment; no provider resend','transcript_aliases':aliases}
-  (raw_alignment.parent/'factory-recovered.json').write_text(json.dumps(alignment,ensure_ascii=False,indent=2))
+ alignment=reuse_alignment(jid,lang,script,scene_inputs,measured,sources[0] if sources else {})
+ if not alignment:
+  request=urllib.request.Request(WORKER+'/alignments/'+jid,data=json.dumps(payload).encode(),headers={'Content-Type':'application/json'},method='POST')
+  try:
+   with urllib.request.urlopen(request,timeout=240) as response:alignment=json.loads(response.read(2_000_000))
+  except urllib.error.HTTPError as error:
+   try:failure=json.loads(error.read(4000))
+   except (ValueError,AttributeError):failure={}
+   message=failure.get('message','')
+   raw_alignment=DATA/'alignments'/jid/'whisper.json'
+   from schematics import transcript_aliases
+   aliases=transcript_aliases(sources[0],lang,script) if sources[0].get('schematic_plan') else {}
+   tokenizer_issue='lexical tokens do not reconstruct' in message
+   alias_issue=bool(aliases and ('lexical coverage below' in message or 'lexical alignment coverage below' in message))
+   if error.code!=422 or not (tokenizer_issue or alias_issue) or not raw_alignment.is_file():raise ValueError('Narration alignment failed: '+(message or 'HTTP '+str(error.code))) from error
+   from alignment_core import _build_scene_timings
+   recovered=_build_scene_timings(script,scene_inputs,json.loads(raw_alignment.read_text()),actual,observed_aliases=aliases)
+   alignment={'status':'ready','audio_sha256':measured['audio_sha256'],**recovered,'tokenizer_recovery':'strict local lexical alignment; no provider resend','transcript_aliases':aliases}
+   (raw_alignment.parent/'factory-recovered.json').write_text(json.dumps(alignment,ensure_ascii=False,indent=2))
  timings=alignment.get('scene_timings',[])
  if alignment.get('status')!='ready' or alignment.get('audio_sha256')!=measured['audio_sha256'] or alignment.get('global_coverage',0)<.95 or len(timings)!=len(slots):raise ValueError('selected voice alignment did not cover the complete narration')
  targets=[];speech=[];start=0
@@ -3051,7 +3248,7 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   end=duration*1000 if i==len(slots)-1 else round((timing['end_ms']+timings[i+1]['start_ms'])/200)*100
   slot['speech_start_ms']=timing['start_ms'];slot['speech_end_ms']=timing['end_ms']
   targets.append(end-start);speech.append(timing['end_ms']-timing['start_ms']);start=end
- audit={'engine':'Google Cloud Text-to-Speech','voice':SELECTED_VOICES[lang][1],'audio_duration_ms':actual,'speech_duration_ms':speech,'beat_duration_ms':targets,'sha256':measured['audio_sha256'],'audio_tempo_factor':1.0,'attempts':attempts,'alignment_coverage':alignment['global_coverage']}
+ audit={'engine':'Google Cloud Text-to-Speech','voice':SELECTED_VOICES[lang][1],'audio_duration_ms':actual,'speech_duration_ms':speech,'beat_duration_ms':targets,'sha256':measured['audio_sha256'],'audio_tempo_factor':1.0,'attempts':attempts,'alignment_coverage':alignment['global_coverage'],'reused_whisper_tokens':bool(alignment.get('reused_whisper_tokens'))}
  return slots,final,actual,speech,targets,audit
 
 def post_render(jid,payload):
@@ -3106,6 +3303,8 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
    return added
   except urllib.error.HTTPError as error:
    if error.code in {429,503}:raise ImageServiceError(error.code,error.url) from error
+  except WikiServiceError as error:
+   if getattr(error,'code',None)==429:raise
   except (OSError,ValueError):pass
   return False
  minimum=max(duration//5,len(slots)*2)
@@ -3127,7 +3326,13 @@ def prepare_visuals(jid,sources,topic,lang,duration,slots):
   except SceneUnavailable as error:
    available=getattr(error,'verified_in_beat',0);beat=getattr(error,'beat_index',None)
    if supplement(beat):continue
-   if available<2 or beat is None:raise
+   if available<2 or beat is None:
+    # A shortage at the preferred density is not proof that this fact
+    # cannot be illustrated. Try the complete lower-density layout first.
+    if shot_count<=minimum:raise
+    last_unavailable=error;shot_count=minimum
+    shutil.rmtree(VISUAL/jid,ignore_errors=True)
+    continue
    old_cap=slots[beat].get('visual_shot_cap',duration*2//5)
    if available>=old_cap:raise
    slots[beat]['visual_shot_cap']=available;last_unavailable=error
@@ -3180,6 +3385,9 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   if sources[0].get('stellar_travel_question'):slot['stellar_scene']=stellar_travel_scene(slot,source)
   if black_hole_subject(slot['entity_profile']) and formation_request(sources,topic):
    slot['stellar_black_hole']=collapse_mechanism(slot['text']) or formation_explanation(slot['text'])
+  if sources[0].get('primary_question_source'):
+   from cosmology import scene_kind
+   slot['cosmology']=scene_kind(slot['text'])
   if causal_question_body(topic):slot['causal_question']=True
   slot['previous_scene_key']=(slot['text'],source['url'],source.get('revision_url'))
   if sources[0].get('english_search_topic'):slot['english_search_topic']=sources[0]['english_search_topic']
@@ -3206,7 +3414,17 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   except (OSError,ValueError):pass
   sources[0]['article_media_loaded']=True
  visual_rejections=sum(len(source.get('visual_planning_rejections',[])) for source in sources)
- candidates=discover_photos(media_topic,'en',slots,visual_rejections=visual_rejections)
+ if sources[0].get('search_unavailable'):
+  for slot in slots:slot['search_unavailable']=True
+ try:
+  try:candidates=discover_photos(media_topic,'en',slots,visual_rejections=visual_rejections)
+  except ShotCapacityError:
+   if not source_photo_supplement(sources[0]) or not DISCOVERED_PHOTOS:raise
+   candidates=list(DISCOVERED_PHOTOS.values())
+  if slots[0].get('search_unavailable') and not sources[0].get('photo_supplement_loaded'):
+   source_photo_supplement(sources[0]);candidates=list(DISCOVERED_PHOTOS.values())
+ finally:
+  if slots[0].get('search_unavailable'):sources[0]['search_unavailable']=True
  if sources[0].get('entity_profile',{}).get('kind')=='human':
   profile=sources[0]['entity_profile']
   portrait_queries={'haswbstatement:P180='+profile['id'],profile['name']+' incategory:"CC-BY-2.0" -intitle:Caricature -intitle:graph','intitle:"'+profile['name']+'" incategory:"CC-BY-4.0" -intitle:Caricature -intitle:graph'}
@@ -3228,10 +3446,13 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
  assigned_indexes=[candidate_indexes.get(id(candidate)) for candidate in allocated]
  eligible_by_shot=[set(edge) for edge in edges]
  selected=[];used_ids=set();hashes=[];rejected_contexts=set();used_origins=set()
+ bad_pixels=sources[0].setdefault('_rejected_photo_checks',set())
  raw_cache=ROOT/'tmp'/jid/'scene-photo-cache';raw_cache.mkdir(parents=True,exist_ok=True)
  from photo_duplicates import fingerprint,duplicate
  fingerprints=[];selected_positions={}
  selection_order=photo_selection_order(beat_for_shot,scene_slots,eligible_by_shot)
+ if fill_missing is not None:
+  selection_order.sort(key=lambda i:(i!=0,scene_slots[i].get('diagram_capacity',0)))
  for position,i in enumerate(selection_order):
   for slot,ranked_options in shot_options[i]:
    # Reserve scarce images only for a stricter future constraint. Equal
@@ -3247,6 +3468,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
     p=candidates[index]
     key=(p['provider'],p['id'])
     context=(key,(slot.get('visual_target') or {}).get('id'),beat_for_shot[i])
+    check_key=(key,p['url'],context_key)
+    if check_key in bad_pixels or (key,p['url'],'genre') in bad_pixels:continue
     if key in used_ids or bool(photo_origins(p)&used_origins) or context in rejected_contexts:continue
     meta=set(tokens(p['alt']))
     if not meta:continue
@@ -3260,23 +3483,29 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
       partial=raw.with_suffix('.part')
       try:download_photo(p,partial);partial.replace(raw)
       finally:partial.unlink(missing_ok=True)
-     raw.touch()
      cache_files=sorted(raw_cache.glob('*.source'),key=lambda path:path.stat().st_mtime)
      cached_bytes=sum(path.stat().st_size for path in cache_files)
      for old_path in cache_files:
       if cached_bytes<=64*1024*1024:break
       if old_path!=raw:cached_bytes-=old_path.stat().st_size;old_path.unlink()
-     with Image.open(raw) as im:ph=dhash(im.convert('RGB'))
+     hashes_by_file=sources[0].setdefault('_photo_hashes',{})
+     stat=raw.stat();file_key=(cache_key,stat.st_ino,stat.st_size,stat.st_mtime_ns)
+     if file_key not in hashes_by_file:
+      with Image.open(raw) as im:ph=dhash(im.convert('RGB'))
+      hashes_by_file[file_key]=(ph,hashlib.sha256(raw.read_bytes()).hexdigest())
+     ph,raw_sha=hashes_by_file[file_key]
      if any((ph^old).bit_count()<=4 for old in hashes):shutil.rmtree(folder);continue
      target=slot.get('visual_target') or {}
-     audit_path=raw_cache/(cache_key+'-'+context_key+'.json');raw_sha=hashlib.sha256(raw.read_bytes()).hexdigest()
+     audit_path=raw_cache/(cache_key+'-'+context_key+'.json')
      genre_path=raw_cache/(cache_key+'.photograph.json')
      genre_saved=json.loads(genre_path.read_text()) if genre_path.exists() else {}
      if genre_saved.get('raw_sha256')==raw_sha:photographic_audit=genre_saved['audit']
      else:
       photographic_audit=get_pixel_verifier().check_photograph(raw)
       genre_path.write_text(json.dumps({'raw_sha256':raw_sha,'audit':photographic_audit},ensure_ascii=False))
-     if not photographic_audit['passed']:raise ValueError('Asset is not a verified photograph: score='+str(photographic_audit['positive_score'])+' margin='+str(photographic_audit['margin']))
+     if not photographic_audit['passed']:
+      bad_pixels.add((key,p['url'],'genre'))
+      raise ValueError('Asset is not a verified photograph: score='+str(photographic_audit['positive_score'])+' margin='+str(photographic_audit['margin']))
      saved=json.loads(audit_path.read_text()) if audit_path.exists() else {}
      if saved.get('raw_sha256')==raw_sha:pixel_audit=saved['audit']
      else:
@@ -3284,8 +3513,16 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
       audit_path.write_text(json.dumps({'raw_sha256':raw_sha,'audit':pixel_audit},ensure_ascii=False))
      if target:pixel_audit['scene_target']=target
      pixel_audit['photographic_screen']=photographic_audit
-     if not pixel_audit['passed']:raise ValueError('pixel comparison rejected candidate: score='+str(pixel_audit['positive_score'])+' margin='+str(pixel_audit['margin']))
-     source_fingerprint=fingerprint(raw)
+     if not pixel_audit['passed']:
+      bad_pixels.add(check_key)
+      raise ValueError('pixel comparison rejected candidate: score='+str(pixel_audit['positive_score'])+' margin='+str(pixel_audit['margin']))
+     # Replanning may revisit a large file many times. Key on the
+     # verified original bytes, never on a mutable provider URL.
+     cache=sources[0].setdefault('_fingerprints',{})
+     if raw_sha not in cache:
+      if len(cache)>=32:cache.pop(next(iter(cache)))
+      cache[raw_sha]=fingerprint(raw)
+     source_fingerprint=cache[raw_sha]
      if any(duplicate(source_fingerprint,previous)['duplicate'] for previous in fingerprints):raise ValueError('Repeated source photograph after crop or resize')
      is_context=hosting_photo_context(p,slot)
      is_observation=not is_context and (
@@ -3295,6 +3532,10 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
      if is_observation:
       pixel_audit['scope']='Telescope observation; the compact object is identified in the archive description'
      credit={**p,'context_label':HOSTING_PHOTO_LABELS[lang]} if is_context else {**p,'context_label':OBSERVATION_LABELS[lang]} if is_observation else p
+     if slot.get('cosmology'):
+      from cosmology import OBSERVATION
+      credit={**p,'context_label':OBSERVATION[lang]}
+      pixel_audit['scope']='Telescope observation of distant galaxies used as context for cosmic evolution'
      if slot.get('operation'):
       from operational_examples import LABELS
       credit={**p,'context_label':LABELS[lang]}
@@ -3306,7 +3547,16 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
       }[lang]
       credit={**p,'context_label':label}
       pixel_audit['stellar_scene']=slot['stellar_scene']
-     make_card(raw,slot['text'],final,credit)
+     # Avoid repeated JPEG encoding of unchanged shot proposals.
+     card_key=hashlib.sha256(json.dumps([raw_sha,slot['text'],credit.get('context_label'),credit.get('creator'),credit.get('license'),credit.get('id')],ensure_ascii=False).encode()).hexdigest()
+     preview=raw_cache/(card_key+'.preview')
+     if not preview.is_file():
+      make_card(raw,slot['text'],final,credit)
+      if len(list(raw_cache.glob('*.preview')))<32:shutil.copyfile(final,preview)
+     else:shutil.copyfile(preview,final)
+     # Keep the original file until the exact speech boundaries are available,
+     # even when the small per-job download cache rotates.
+     os.link(raw,folder/'frame.source')
     except ImageServiceError:
      shutil.rmtree(folder,ignore_errors=True);raise
     except Exception as e:
@@ -3328,9 +3578,8 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   if opening is None:raise SceneUnavailable(slots[0],'The opening has no verified photograph supporting its caption')
   if len(selected_positions)<2:raise SceneUnavailable(slots[0],'There are fewer than two verified photographs for this storyboard')
   if opening and 0 not in selected_positions:selected_positions[0]=selected_positions.pop(opening)
-  for index,beat in enumerate(beat_for_shot):
-   if index not in selected_positions:
-    selected_positions[index]=fill_missing(beat,slots[beat])
+  missing=[(i,beat) for i,beat in enumerate(beat_for_shot) if i not in selected_positions]
+  selected_positions.update(fill_missing(missing))
  selected=[selected_positions[index] for index in range(visual_count)]
  visual_rows=[item['row'] for item in selected]
  return {'selected':selected,'visual_rows':visual_rows,'media_topic':media_topic,'beat_count':beat_count,'beat_for_shot':beat_for_shot,'shots_per_beat':shots_per_beat,'first_shot':first_shot,'script':' '.join(slot['text'] for slot in slots)}
@@ -3352,21 +3601,33 @@ def beat_source(slot,source):
  return {**evidence,'source_language':source['source_language'],
          'source_revision_url':source['revision_url'],'translation_model':source['translation_model']}
 
+def assign_diagrams(views,missing,slots):
+ # A shared view may be the only option for a later scene.
+ from storyboard import SceneUnavailable
+ choices=list(dict.fromkeys(view for items in views for view in items))
+ edges=[[choices.index(view) for view in views[beat]] for _,beat in missing]
+ assigned=allocate_photos(choices,slots,'',edges=edges,allow_partial=True)
+ for (_,beat),view in zip(missing,assigned,strict=True):
+  if view is None:raise SceneUnavailable(slots[beat],'No verified photograph or distinct cited diagram for this scene')
+ return assigned
+
 def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
- from schematics import diagram_views,draw_diagram,relation,stellar_collapse_views,cosmology_views,LABELS
+ from schematics import diagram_views,draw_diagram,relation,stellar_collapse_views,LABELS
  from storyboard import SceneUnavailable
  collapse=black_hole_subject(sources[0].get('entity_profile',{})) and formation_request(sources,topic)
- used=set()
  views=[]
  for slot,proof in zip(slots,provenance,strict=True):
   source=sources[slot['source_index']]
   citation=source.get('revision_url')
   supported=[]
   if source.get('revision_id') and citation:
-   if sources[0].get('primary_question_source'):supported=cosmology_views(slot['text'],proof['source_span'],lang)
+   if sources[0].get('primary_question_source'):
+    from cosmology import views as cosmology_graphics
+    supported=cosmology_graphics(slot['text'],proof['source_span'])
    elif collapse:supported=stellar_collapse_views(slot['text'],proof['source_span'],lang)
    else:supported=diagram_views(sources[0]['entity_profile'],slot['text'],proof['source_span'],lang)
   views.append(supported)
+  slot['diagram_capacity']=len(supported)
   slot['hosting_photo']=bool(supported and relation(slot['text'])=='hosting')
  count=max(duration//5,2*len(slots))
  # A long caption can attract more shots than its source supports. Reserve
@@ -3374,13 +3635,16 @@ def prepare_mixed_visuals(jid,sources,topic,lang,duration,slots,provenance):
  if all(len(items)>=2 for items in views) and sum(map(len,views))>=count:
   for slot,items in zip(slots,views,strict=True):
    slot['visual_shot_cap']=len(items)
+ if sources[0].get('primary_question_source'):
+  for slot,items in zip(slots,views,strict=True):
+   if items:slot['visual_shot_cap']=max(2,len(items))
  if collapse:
   for slot,items in zip(slots,views,strict=True):
    if items:slot['visual_shot_cap']=len(items)
- def fill_missing(beat,slot):
-  view=next((view for view in views[beat] if view not in used),None)
-  if view is None:raise SceneUnavailable(slot,'No verified photograph or distinct cited diagram for this scene')
-  used.add(view)
+ def fill_missing(missing):
+  assignment=assign_diagrams(views,missing,slots)
+  return {i:render_diagram(slots[beat],view) for (i,beat),view in zip(missing,assignment,strict=True)}
+ def render_diagram(slot,view):
   source=sources[slot['source_index']]
   style,labels=view
   shot=str(uuid.uuid4());folder=VISUAL/jid/shot;folder.mkdir(parents=True,exist_ok=False)
@@ -3437,7 +3701,7 @@ def run_job(jid):
   example=operational_example(sources,topic,lang,duration)
   if example and not subject_rejected(topic,lang,example[0]['entity_profile'].get('id')):sources=example
   slots=plan_script(sources,topic,lang,duration)
-  if not slots and not sources[0].get('translation_model') and not sources[0].get('primary_question_source'):
+  if not slots and not sources[0].get('translation_model') and not sources[0].get('question_topic'):
    translated=translated_research_sources(topic,lang,duration)
    if translated and not subject_rejected(topic,lang,translated[0].get('entity_profile',{}).get('id')):
     translated_slots=plan_script(translated,topic,lang,duration)
@@ -3492,14 +3756,24 @@ def run_job(jid):
    SEARCH_QUERIES['commons'].clear()
    update(jid,message='Checking another cited source for a complete illustrated scenario')
    narration=prepare_selected_narration(sources,topic,lang,jid,duration,before_send=before_send)
+  sources[0].pop('_fingerprints',None)
   slots,mp3,audio_ms,speech_ms,slot_targets,voice_audit=narration
   if visual_state.get('script')!=' '.join(slot['text'] for slot in slots):raise ValueError('prepared storyboard does not match the final narration')
   selected=visual_state['selected'];visual_rows=visual_state['visual_rows'];media_topic=visual_state['media_topic']
   visual_count=len(selected)
   beat_count=visual_state['beat_count'];beat_for_shot=visual_state['beat_for_shot'];shots_per_beat=visual_state['shots_per_beat'];first_shot=visual_state['first_shot']
   audio_sha=hashlib.sha256(mp3.read_bytes()).hexdigest();target=duration*1000;beat_starts=[sum(slot_targets[:i]) for i in range(beat_count)];cursor=0;scenes=[]
-  for i,item in enumerate(selected):
-   beat=beat_for_shot[i];beat_start=beat_starts[beat];end=target if i==visual_count-1 else beat_start+slot_targets[beat]*(i-first_shot[beat]+1)//shots_per_beat[beat];end=round(end/100)*100;spoken_end=min(target,slots[beat]['speech_end_ms']);speech_start=max(cursor,slots[beat]['speech_start_ms']);speech_end=min(end,spoken_end,audio_ms)
+  from captions import aligned_cuts,write_srt
+  from schematics import transcript_aliases
+  aliases=transcript_aliases(sources[0],lang,visual_state['script']) if sources[0].get('schematic_plan') else {}
+  groups=aligned_cuts(jid,slots,shots_per_beat,beat_starts[1:]+[target],audio_ms,DATA/'alignments'/jid/'whisper.json',aliases)
+  cuts=[cue for group in groups for cue in group]
+  for i,(item,(caption,end)) in enumerate(zip(selected,cuts,strict=True)):
+   beat=beat_for_shot[i];spoken_end=min(target,slots[beat]['speech_end_ms']);speech_start=max(cursor,slots[beat]['speech_start_ms']);speech_end=min(end,spoken_end,audio_ms)
+   original=item['path'].with_name('diagram.png' if item['row'].get('media_type')=='diagram' else 'frame.source')
+   make_card(original,caption,item['path'],item['row'],position=(i+1,visual_count))
+   item['row']['display_caption']=caption
+   item['hash']=item['row']['asset_sha256']=hashlib.sha256(item['path'].read_bytes()).hexdigest()
    if speech_end<=speech_start:speech_start=cursor;speech_end=min(end,cursor+1)
    scenes.append({'scene_uuid':str(uuid.uuid4()),'shot_uuid':item['shot'],'visual_asset_id':str(uuid.uuid4()), 'media_type':item['row'].get('media_type','photo'),'asset_sha256':item['hash'],'asset_path':str(item['path']),'asset_width':1080,'asset_height':1920,'scene_order':i+1,'segment_start_ms':cursor,'segment_end_ms':end,'speech_start_ms':speech_start,'speech_end_ms':speech_end})
    cursor=end
@@ -3507,17 +3781,21 @@ def run_job(jid):
   attribution=output_credits([sources[index] for index in sorted({slot['source_index'] for slot in slots})],visual_rows)
   rendered=post_render(jid,{'attribution':attribution,'input_audio_sha256':audio_sha,'audio_duration_ms':audio_ms,'target_duration_ms':target,'requested_duration_ms':duration*1000,'scenes':scenes})
   video=Path(rendered['storage_path'])
+  subtitle_count=write_srt(video.parent/'captions.srt',cuts)
   full=subprocess.run(['ffmpeg','-nostdin','-v','error','-i',str(video),'-f','null','-'],capture_output=True,text=True,timeout=150)
   if full.returncode:raise ValueError('full MP4 decode failed')
   if not rendered.get('qa_passed'):raise ValueError('media-worker render QA failed')
-  manifest={'version':'universal-1','output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'media_type':x.get('media_type','photo'),'pixel_verification':x.get('pixel_verification'),'schematic_verification':x.get('schematic_verification'),'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True, 'all_images_pixel_checked':all(x.get('pixel_verification',{}).get('passed') for x in visual_rows),'all_images_photographically_screened':all(x.get('pixel_verification',{}).get('photographic_screen',{}).get('passed') for x in visual_rows),'all_visuals_verified':all(x.get('schematic_verification',{}).get('passed') if x.get('media_type')=='diagram' else x['pixel_verification']['passed'] and x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'schematic_shots':sum(x.get('media_type')=='diagram' for x in visual_rows),'scene_plan_version':'source-linked-v2','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
+  manifest={'version':'universal-2','subtitle_count':subtitle_count,'output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'display_caption':x['display_caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'media_type':x.get('media_type','photo'),'pixel_verification':x.get('pixel_verification'),'schematic_verification':x.get('schematic_verification'),'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True, 'all_images_pixel_checked':all(x.get('pixel_verification',{}).get('passed') for x in visual_rows),'all_images_photographically_screened':all(x.get('pixel_verification',{}).get('photographic_screen',{}).get('passed') for x in visual_rows),'all_visuals_verified':all(x.get('schematic_verification',{}).get('passed') if x.get('media_type')=='diagram' else x['pixel_verification']['passed'] and x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'schematic_shots':sum(x.get('media_type')=='diagram' for x in visual_rows),'scene_plan_version':'source-linked-v3','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
   (RENDER/jid/'universal-manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
   shutil.rmtree(VISUAL/jid,ignore_errors=True);shutil.rmtree(VOICE/jid,ignore_errors=True);shutil.rmtree(ROOT/'tmp'/jid,ignore_errors=True)
   update(jid,status='ready',stage='review',progress=100,message='MP4 ready for review; listening approval pending',manifest=json.dumps(manifest,ensure_ascii=False),error=None)
  except Exception as e:
   for p in (VISUAL/jid,VOICE/jid,ROOT/'tmp'/jid):shutil.rmtree(p,ignore_errors=True)
   stage=(get_job(jid) or {}).get('stage','unknown')
-  update(jid,status='failed',stage='failed',progress=100,message='Stopped at '+stage,error=scrub_error(e))
+  problem=scrub_error(e)
+  if 'OAUTH_GRANT_REJECTED' in problem or 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' in problem:
+   update(jid,status='needs_connection',stage='connection',progress=0,message='Reconnect the selected Google voice account before creating a new video.',error=None)
+  else:update(jid,status='failed',stage=stage,progress=100,message='Stopped at '+stage,error=problem)
 RENDER_MAX_BYTES=2*1024*1024*1024
 CACHE_MAX_BYTES=512*1024*1024
 DISK_RESERVE_BYTES=2*1024*1024*1024
@@ -3607,9 +3885,9 @@ class Handler(BaseHTTPRequestHandler):
    with connect() as c:rows=c.execute('SELECT id FROM jobs WHERE '+filters[view]+' ORDER BY created_at DESC LIMIT 50').fetchall()
    jobs=[public_job(get_job(row['id'])) for row in rows]
    for job in jobs:
-    if job['manifest']:job['manifest']={key:job['manifest'][key] for key in ('script','sources','resolved_topic','resolved_entity_id','input_needed','input_reason') if key in job['manifest']}
+    if job['manifest']:job['manifest']={key:job['manifest'][key] for key in ('script','sources','resolved_topic','resolved_entity_id','input_needed','input_reason','output_license','subtitle_count') if key in job['manifest']}
    return self.json_out(200,{'jobs':jobs,'view':view})
-  m=re.fullmatch(r'/api/jobs/([0-9a-fA-F-]{36})(?:/(video|manifest|credits))?',p)
+  m=re.fullmatch(r'/api/jobs/([0-9a-fA-F-]{36})(?:/(video|manifest|credits|captions))?',p)
   if m:
    jid=safe_id(m.group(1));j=get_job(jid) if jid else None
    if not j:return self.json_out(404,{'error':'job_not_found'})
@@ -3633,6 +3911,13 @@ class Handler(BaseHTTPRequestHandler):
       if not b:break
       self.wfile.write(b);remaining-=len(b)
     return
+   if m.group(2)=='captions':
+    path=RENDER/jid/'captions.srt'
+    if j['status']!='ready' or not path.is_file():return self.json_out(404,{'error':'captions_not_found'})
+    data=path.read_bytes()
+    self.send_response(200);self.send_header('Content-Type','application/x-subrip; charset=utf-8')
+    self.send_header('Content-Disposition','attachment; filename="'+jid+'.srt"')
+    self.send_header('Content-Length',str(len(data)));self.end_headers();self.wfile.write(data);return
    if m.group(2) in {'manifest','credits'}:
     f=RENDER/jid/('credits.txt' if m.group(2)=='credits' else 'universal-manifest.json')
     if not f.is_file():return self.json_out(404,{'error':'manifest_not_found'})
@@ -3656,8 +3941,14 @@ class Handler(BaseHTTPRequestHandler):
    cleanup()
    if shutil.disk_usage(DATA).free<DISK_RESERVE_BYTES:return self.json_out(507,{'error':'Less than 2 GB free disk space; no new job was created'})
    jid=str(uuid.uuid4());ts=now()
-   with connect() as c:c.execute('INSERT INTO jobs(id,created_at,updated_at,topic,language,duration_s,status,stage,progress,message) VALUES(?,?,?,?,?,?,?,?,?,?)',(jid,ts,ts,topic,lang,duration,'queued','queued',0,'Waiting for the single worker'))
-   if b.get('origin')=='test':update(jid,origin='test')
+   origin='test' if b.get('origin')=='test' else 'user'
+   with connect() as c:
+    # Browser double submits and slow connections must not create parallel
+    # claims on the monthly quota. Only in-flight identical jobs are joined.
+    c.execute('BEGIN IMMEDIATE')
+    active=c.execute("SELECT id,status FROM jobs WHERE status IN ('queued','running') AND topic=? AND language=? AND duration_s=? AND origin=?",(topic,lang,duration,origin)).fetchone()
+    if active:return self.json_out(202,{'id':active['id'],'status':active['status'],'existing':True})
+    c.execute('INSERT INTO jobs(id,created_at,updated_at,topic,language,duration_s,status,stage,progress,message,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?)',(jid,ts,ts,topic,lang,duration,'queued','queued',0,'Waiting for the single worker',origin))
    POOL.submit(execute_job,jid);return self.json_out(202,{'id':jid,'status':'queued'})
   m=re.fullmatch(r'/api/jobs/([0-9a-fA-F-]{36})/subject',p)
   if m:

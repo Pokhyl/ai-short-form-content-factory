@@ -1,26 +1,111 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Universal Video Factory</title><style>:root{color-scheme:dark;font:16px system-ui;background:#0b1020;color:#edf2ff}body{margin:0 auto;max-width:1100px;padding:32px 20px}h1{font-size:32px;margin:0}p{color:#aab6d3}form,.job{background:#141c31;border:1px solid #2b3858;border-radius:16px;padding:20px;margin:22px 0}form{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end}label{display:grid;gap:6px;color:#bdc9e5}input,select,button{font:inherit;border-radius:9px;padding:12px;border:1px solid #3b4b70;background:#0b1020;color:#fff}button{cursor:pointer;background:#4b72ea;border:0;font-weight:700}button.secondary{background:#26344f}.grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}.job h2{font-size:19px}.job video{width:100%;max-height:680px;background:#05070c}.bar{height:8px;background:#283653;border-radius:5px;overflow:hidden}.bar span{display:block;height:8px;background:#79a6ff}.job[data-state=needs_input]{border-color:#c8a85f}.sources a{color:#90b5ff}.error{color:#ff9e9e}.pill{display:inline-block;border-radius:99px;background:#283653;padding:4px 9px;font-size:12px}@media(max-width:760px){form,.grid{grid-template-columns:1fr}}</style><body><h1>Universal Video Factory</h1><p>Create a vertical video from a topic, with narration, unique images, captions and cited sources.</p><p>New video adaptations use <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>. Keep the included source and author credits when sharing.</p><div id="providerStatus" role="status"></div><form id="new"><label>Topic<input name="topic" minlength="3" maxlength="180" required placeholder="Enter a topic"></label><label>Language<select name="language"><option value="en">English</option><option value="pl">Polski</option><option value="ru">Русский</option><option value="uk">Українська</option></select></label><label>Length<select name="duration_s"><option>15</option><option>30</option><option>45</option><option>60</option></select></label><button>Create MP4</button></form><div style="display:flex;gap:12px;align-items:end"><label>View<select id="historyView"><option value="user">My videos</option><option value="examples">Examples</option><option value="tests">Test history</option></select></label><button id="refresh" type="button" class="secondary">Refresh</button></div><div id="status" role="status"></div><div id="jobs" class="grid"></div><script>
-
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Video Studio · Universal Video Factory</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#0a1019;color:#f1f5fa;--muted:#a8b7c8;--line:#2b3848;--accent:#82e2d4}
+*{box-sizing:border-box}
+body{max-width:1120px;padding:32px 28px 80px;margin:auto}
+header,.toolbar,.meta,.actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header{padding-bottom:20px;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{font-weight:680;letter-spacing:-.4px;font-size:19px;display:flex;align-items:center;gap:10px}
+.brand svg{color:var(--accent)}
+.format{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(28px,4vw,40px);font-weight:660;letter-spacing:-1.3px;margin:32px 0 2px}
+p{color:var(--muted);margin:8px 0}
+a{color:var(--accent);text-underline-offset:4px;overflow-wrap:anywhere}
+label{display:grid;gap:7px;min-width:0;font-size:14px;font-weight:560}
+input,select,button{font:inherit;font-size:16px;min-width:0;border-radius:9px;padding:12px 14px;border:1px solid #3b4b60;background:#101b29;color:inherit}
+input,select{width:100%;height:50px}
+button{cursor:pointer;background:var(--accent);color:#082522;border:0;font-weight:680;min-height:44px}
+button:disabled{opacity:.55;cursor:progress}button:hover:not(:disabled){filter:brightness(1.11)}
+button.secondary{color:#dce7f3;background:#233245;padding:8px 14px;font-weight:540;font-size:14px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+form{display:grid;grid-template-columns:minmax(200px,1fr) 155px 108px auto;gap:12px;align-items:end;margin:25px 0 12px}
+form button{height:50px}
+.terms{font-size:13px}
+.toolbar{margin-top:42px;border-top:1px solid var(--line);padding:24px 0 4px;align-items:center}
+.toolbar label{display:flex;align-items:center;gap:12px}
+.toolbar select{height:44px;width:auto;padding-block:6px}
+.toolbar button{margin-left:auto}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;gap:18px;margin-top:16px}
+.job{background:#121c2a;border:1px solid var(--line);border-radius:16px;min-width:0;padding:20px;overflow-wrap:anywhere}
+.job h2{font-size:21px;line-height:1.28;margin:14px 0;letter-spacing:-.45px}
+.job video{display:block;width:100%;height:auto;max-height:min(65vh,640px);aspect-ratio:9/11;background:#070c12;border-radius:10px;margin:16px auto}
+.meta{color:var(--muted);font-size:13px;font-weight:600;letter-spacing:.3px;gap:10px}
+.pill{display:inline-block;border-radius:6px;padding:4px 9px;background:#233349;font-size:12px}
+.job[data-state=ready] .state{color:#97e6d3;background:#103736}
+.job[data-state=failed] .state,.error{color:#ffb1a6}
+.job[data-state=needs_input] .state,.warn{color:#ffcf80}
+.actions{font-size:14px;gap:10px 16px;margin:14px 0}
+.actions a:first-child{font-weight:700}
+.job summary{cursor:pointer;padding:7px 0;font-weight:550;font-size:14px}
+.job details{border-top:1px solid var(--line);margin:10px 0 0;padding-top:5px}
+.job details p,.job>p{font-size:15px}
+.bar{height:6px;background:#283653;border-radius:5px;overflow:hidden;margin:16px 0}
+.bar span{display:block;height:100%;background:var(--accent)}
+#status:not(:empty),#providerStatus:not(:empty){margin-top:16px;padding:12px;background:#1f2c3c;border-radius:10px}
+#status:empty,#providerStatus:empty{display:none}
+@media(max-width:790px){form{grid-template-columns:1fr 1fr}.grid{grid-template-columns:minmax(0,1fr)}form label:first-child,form button{grid-column:1/-1}body{padding:18px 16px 50px}.job{padding:16px}.format{font-size:12px}.toolbar{margin-top:24px}.toolbar label{font-size:0;gap:0}h1{margin-top:20px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><rect width="17" height="24" x="5" y="2" rx="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="M11 9v10l8-5z" fill="currentColor"/></svg>Video Studio</div><div class="format">1080 × 1920 &nbsp;·&nbsp; 30 fps</div></header>
+<h1>Create a short video</h1>
+<p>Choose a topic, a narration language and a duration. Each MP4 includes captions and source credits.</p>
+<div id="providerStatus" role="status"></div>
+<form id="new">
+<label>Topic<input name="topic" minlength="3" maxlength="180" required placeholder="What should the video explain?"></label>
+<label>Language<select name="language"><option value="en">English</option><option value="pl">Polski</option><option value="ru">Русский</option><option value="uk">Українська</option></select></label>
+<label>Length<select name="duration_s"><option value="15">15 s</option><option value="30">30 s</option><option value="45">45 s</option><option value="60">60 s</option></select></label>
+<button disabled>Create MP4</button>
+</form>
+<p class="terms">Studio stops at its free voice limit. Keep the credits when sharing under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+<div class="toolbar"><label>View<select id="historyView"><option value="user">My videos</option><option value="examples">Examples</option><option value="tests">Test history</option></select></label><button id="refresh" type="button" class="secondary">Refresh</button></div>
+<div id="status" role="status"></div>
+<div id="jobs" class="grid"></div>
+<script>
 var base=location.pathname.replace(/\/$/,'');if(base==='/')base='';
-var requestNo=0,lastFetch=0,hasActiveJobs=false,voiceAvailable=false,providerCheckRunning=false;
+var requestNo=0,lastFetch=0,hasActiveJobs=false,voiceAvailable=false,providerCheckRunning=false,submitting=false;
 var list=document.getElementById('jobs'),view=document.getElementById('historyView'),statusBox=document.getElementById('status');
 function esc(value){return String(value||'').replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 async function api(path,options){var response=await fetch(base+path,options||{});var data=await response.json();if(!response.ok)throw Error(data.error||response.status);return data}
 function cardHTML(j){
- var m=j.manifest||{},video=j.status==='ready'?'<video controls playsinline preload="metadata" src="'+base+'/api/jobs/'+j.id+'/video"></video><p><a href="'+base+'/api/jobs/'+j.id+'/video" download>Download MP4</a> · <a href="'+base+'/api/jobs/'+j.id+'/manifest">Sources and media audit</a></p>':'';
- if(j.status==='ready'&&m.output_license)video+='<p><a href="'+base+'/api/jobs/'+j.id+'/credits" download>Download author and licence credits</a> · '+esc(m.output_license.name)+'</p>';
+ var m=j.manifest||{}, video='',root=base+'/api/jobs/'+j.id;
+ if(j.status==='ready'){
+  video='<video controls playsinline preload="none" src="'+root+'/video"></video><div class="actions"><a href="'+root+'/video" download>Download MP4</a>';
+  if(m.subtitle_count)video+='<a href="'+root+'/captions" download>Subtitles (SRT)</a>';
+  if(m.output_license)video+='<a href="'+root+'/credits" download>Credits</a>';
+  video+='<a href="'+root+'/manifest">Media audit</a></div>';
+ }
  var script=m.script?'<details><summary>Script and cited sources</summary><p>'+esc(m.script)+'</p><div class="sources">'+(m.sources||[]).map(function(source){return '<p><a target="_blank" rel="noreferrer" href="'+esc(source.url)+'">'+esc(source.title)+'</a></p>'}).join('')+'</div></details>':'';
- var summary=j.message;
+ var summary=j.message||'';
  if(j.status==='failed'){
   if(/\bHTTP 429\b/i.test(j.error||''))summary='The source service temporarily limited requests (HTTP 429). Try again later.';
   else if(/three distinct natural narration texts did not fit/i.test(j.error||''))summary='The recorded narration could not fit the requested duration.';
+  else if(/free (monthly )?voice/i.test(j.error||''))summary='The free voice budget is unavailable or exhausted. No paid fallback was used.';
+  else if(/Wikimedia API unavailable|cirrussearch/i.test(j.error||''))summary='Wikimedia search is temporarily unavailable. Try again later.';
+  else if(/narration.*(?:short|duration|budget)|speaking budget|correction range/i.test(j.error||''))summary='The script did not fit this length. Try a shorter video or a broader topic.';
+  else if(/alignment|aligning|whisper/i.test(j.error||''))summary='Speech and captions could not be matched reliably.';
+  else if(/visual|photo|illustrat|scene planning|scene-matched/i.test(j.error||'')||j.message.includes('visual'))summary='Too few verified images matched the script. Try a shorter length or specify the subject.';
+  else if(/runtime limit/i.test(j.error||''))summary='Video creation reached its 15-minute limit.';
   else summary=j.message.indexOf('research')>=0?'Could not prepare a complete script from the sources.':j.message.indexOf('visual')>=0?'Could not find enough suitable images.':'Video creation failed.';
  }
  var error=j.error?'<details><summary class="error">Error details</summary><p class="error">'+esc(j.error)+'</p></details>':'';
  var review=j.status==='ready'?'<p><span class="pill">Review: '+esc(j.review_status)+'</span> <button class="secondary" data-action="approved" data-id="'+j.id+'">Approve</button> <button class="secondary" data-action="changes_requested" data-id="'+j.id+'">Request changes</button></p>':'';
  if(j.status==='ready'&&m.resolved_entity_id){review+='<p><button class="secondary" data-action="wrong_subject" data-id="'+j.id+'">Wrong subject</button></p>';}
  var resolved=m.resolved_topic&&m.resolved_topic!==j.topic?'<p>Source topic: '+esc(m.resolved_topic)+'</p>':'';
- if(j.status==='needs_input'){script=(m.input_needed&&m.input_needed!==summary?'<p>'+esc(m.input_needed)+'</p>':'')+'<div class="sources">'+(m.sources||[]).map(function(source){return '<p>Matched source: <a target="_blank" rel="noreferrer" href="'+esc(source.url)+'">'+esc(source.title)+'</a></p>'}).join('')+'</div>';if(!m.input_reason)review='<p><button class="secondary" data-action="clarify" data-id="'+j.id+'">Clarify topic</button></p>';}
- return '<article class="job" data-job-id="'+j.id+'" data-topic="'+esc(j.topic)+'" data-language="'+esc(j.language)+'" data-duration="'+j.duration_s+'" data-origin="'+esc(j.origin)+'" data-state="'+esc(j.status)+'"><h2>'+esc(j.topic)+' · '+j.duration_s+'s · '+esc(j.language)+'</h2><p>'+esc(j.status==='needs_input'?(m.input_reason?'Source unavailable':'Needs context'):j.status)+' — '+esc(summary)+'</p>'+resolved+'<div class="bar"><span style="width:'+j.progress+'%;'+(j.status==='failed'?'background:#d86969':'')+'"></span></div>'+error+video+script+review+'</article>';
+ if(j.status==='needs_input'){script=(m.input_needed&&m.input_needed!==summary?'<p>'+esc(m.input_needed)+'</p>':'')+'<div class="sources">'+(m.sources||[]).map(function(source){return '<p>Matched source: <a target="_blank" rel="noreferrer" href="'+esc(source.url)+'">'+esc(source.title)+'</a></p>'}).join('')+'</div>';review='<p><button class="secondary" data-action="clarify" data-id="'+j.id+'">Clarify topic</button></p>';}
+ var active=['queued','running'].includes(j.status);
+ var state=({needs_input:'Needs context',needs_connection:'Voice disconnected',ready:'Ready',failed:'Stopped',running:'In progress',queued:'Queued'})[j.status]||j.status;
+ var progress=active?'<div class="bar"><span style="width:'+Number(j.progress)+'%"></span></div>':'';
+ var reuse=!active&&j.status!=='needs_input'?'<button class="secondary" data-action="clarify" data-id="'+j.id+'">Use these settings</button>':'';
+ var note=j.subject_warning?'<p class="warn">'+esc(j.subject_warning)+'</p>':'';
+ return '<article class="job" data-job-id="'+j.id+'" data-topic="'+esc(j.topic)+'" data-language="'+esc(j.language)+'" data-duration="'+j.duration_s+'" data-origin="'+esc(j.origin)+'" data-state="'+esc(j.status)+'">'+
+  '<div class="meta"><span class="pill state">'+esc(state)+'</span>'+esc(j.language.toUpperCase())+' · '+j.duration_s+' s · '+esc(new Date(j.created_at).toLocaleDateString())+'</div>'+
+  '<h2>'+esc(j.topic)+'</h2>'+note+(j.status==='ready'?'':'<p>'+esc(summary)+'</p>')+progress+resolved+error+video+script+review+reuse+'</article>';
 }
 function patchCards(jobs){
  var ids=new Set(jobs.map(function(job){return job.id}));
@@ -40,9 +125,9 @@ async function draw(){
 list.addEventListener('click',async function(event){var button=event.target.closest('button[data-action]');if(!button)return;if(button.dataset.action==='wrong_subject'){button.disabled=true;try{await api('/api/jobs/'+button.dataset.id+'/subject',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({decision:'rejected'})});var sourceCard=button.closest('article'),newForm=document.getElementById('new');newForm.elements.topic.value=sourceCard.dataset.topic;newForm.elements.language.value=sourceCard.dataset.language;newForm.elements.duration_s.value=sourceCard.dataset.duration;await draw();statusBox.textContent='Add context to the topic to specify the subject you mean.';newForm.elements.topic.focus();newForm.scrollIntoView({behavior:'smooth'});}catch(error){statusBox.textContent=error.message;}finally{button.disabled=false;}return;}if(button.dataset.action==='clarify'){var card=button.closest('article'),form=document.getElementById('new');form.elements.topic.value=card.dataset.topic;form.elements.language.value=card.dataset.language;form.elements.duration_s.value=card.dataset.duration;form.elements.topic.focus();form.scrollIntoView({behavior:'smooth'});return;}try{await api('/api/jobs/'+button.dataset.id+'/review',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:button.dataset.action})});await draw()}catch(error){statusBox.textContent=error.message}});
 view.addEventListener('change',draw);document.getElementById('refresh').addEventListener('click',draw);
 document.getElementById('new').addEventListener('submit',async function(event){
- event.preventDefault();var form=event.target,button=form.querySelector('button'),fields=new FormData(form);button.disabled=true;statusBox.textContent='Submitting…';
+ event.preventDefault();if(!voiceAvailable||submitting)return;submitting=true;var form=event.target,button=form.querySelector('button'),fields=new FormData(form);button.disabled=true;statusBox.textContent='Submitting…';
  try{await api('/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:fields.get('topic'),language:fields.get('language'),duration_s:Number(fields.get('duration_s'))})});form.elements.topic.value='';view.value='user';await draw()}
- catch(error){statusBox.textContent=error.message}finally{button.disabled=!voiceAvailable}
+ catch(error){statusBox.textContent=error.message}finally{submitting=false;button.disabled=!voiceAvailable}
 });
 draw();setInterval(function(){if(!document.hidden&&(hasActiveJobs||Date.now()-lastFetch>30000))draw()},4000);
 
@@ -53,7 +138,7 @@ async function checkProvider(force){
  var box=document.getElementById('providerStatus'),submit=document.querySelector('#new button');
  try{
   var state=await api('/api/provider-status'+(force?'?refresh=1':''));
-  voiceAvailable=state.ready===true;submit.disabled=!voiceAvailable;box.replaceChildren();
+  voiceAvailable=state.ready===true;submit.disabled=!voiceAvailable||submitting;box.replaceChildren();
   if(!voiceAvailable){
    var message=document.createElement('p');message.textContent=state.message;box.appendChild(message);
    if(state.code==='GOOGLE_RECONNECT_REQUIRED'){

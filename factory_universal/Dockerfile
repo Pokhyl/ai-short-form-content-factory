@@ -5,6 +5,8 @@ RUN pip install --no-cache-dir Pillow==11.3.0 onnxruntime==1.23.2 tokenizers==0.
 RUN pip install --no-cache-dir opencv-python-headless==4.13.0.92
 RUN pip install --no-cache-dir ctranslate2==4.9.1 sentencepiece==0.2.1
 WORKDIR /app
+COPY cosmology.py /app/cosmology.py
+COPY captions.py /app/captions.py
 COPY app.py /app/app.py
 COPY storyboard.py /app/storyboard.py
 COPY source_translation.py /app/source_translation.py
