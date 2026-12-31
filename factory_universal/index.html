@@ -111,7 +111,6 @@ summary{padding:12px 0 7px;font-size:14px;font-weight:600}
 .metric:last-child{border:0}
 .metric b{font-size:23px;font-weight:630;line-height:1.2;color:var(--ink);font-variant-numeric:tabular-nums}
 .metric[data-part="ready"] b{color:var(--mint)}.metric[data-part="waiting"] b{color:#b4ceff}
-.metric[data-part="blocked"]:not([data-total="0"]) b{color:#ffc78d}
 #queueLine{font-size:13px;color:var(--soft);margin-top:14px}
 #queueList{list-style:none;padding:0;margin:13px 0 0;max-height:min(350px,48vh);overflow-y:auto;scrollbar-color:#405165 transparent}
 #queueList:empty,#queueLine:empty{display:none}
@@ -134,6 +133,27 @@ summary{padding:12px 0 7px;font-size:14px;font-weight:600}
 @media(min-width:650px){.modes{max-width:410px}.metric{font-size:14px}.metric b{font-size:26px}#queue{padding:22px}#batchPicker{max-width:60%}}
 @media(min-width:930px){form.batch-mode{grid-template-columns:1fr 1fr minmax(200px,1fr)}form.batch-mode button{grid-column:3}#batchFields{grid-column:1/-1}}
 @media(max-width:365px){#queue{padding:12px}.metric{font-size:11px}.modes button{font-size:14px}}
+.choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-bottom:16px}
+.choices .modes{margin:0;max-width:none}
+#contentMode button[aria-pressed=true]{color:var(--mint);background:#143c3c}
+#briefHint{font-size:14px;line-height:1.55;border-left:3px solid var(--mint);padding:4px 12px;margin:0 0 16px}
+#briefHint strong{color:var(--ink);display:block;font-weight:600}
+#singleField>span{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#briefCount{font-variant-numeric:tabular-nums;color:var(--mint)}
+#briefCount.bad{color:#ffc2ac}
+#queueMetrics{grid-template-columns:repeat(6,minmax(0,1fr));row-gap:16px}
+.metric{padding:0 4px;overflow-wrap:anywhere;align-content:start}
+.metric[data-part="needs_input"]:not([data-total="0"]) b{color:#ffd89f}
+.metric[data-part="failed"]:not([data-total="0"]) b,[data-state=failed] .state{color:#ffb6ad}
+[data-state=failed] .state{background:#462b2c}
+#queueOther{margin-top:8px;font-size:13px}
+#queueOther:empty{display:none}
+.job .brief{color:var(--mint);font-size:14px}
+@media(max-width:750px){
+ .choices{grid-template-columns:minmax(0,1fr);gap:8px}
+ #queueMetrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .metric:nth-child(3){border:0}
+}
 </style>
 </head>
 <body>
@@ -144,15 +164,26 @@ summary{padding:12px 0 7px;font-size:14px;font-weight:600}
 <main>
 <section class="creator" aria-labelledby="createTitle">
  <div class="titleRow"><h1 id="createTitle" data-ru="Видеофабрика">Video factory</h1><div class="format">1080 × 1920 · 30 fps</div></div>
+ <div class="choices">
  <div class="modes" role="group" id="modes" aria-label="Creation mode">
-  <button type="button" id="singleMode" aria-pressed="true"><span data-ru="Один ролик">Single video</span></button>
-  <button type="button" id="batchMode" aria-pressed="false"><span data-ru="Серия">Batch</span><span>2–20</span></button>
+  <button type="button" id="singleMode" aria-pressed="false"><span data-ru="Один ролик">Single video</span></button>
+  <button type="button" id="batchMode" aria-pressed="true"><span data-ru="Серия">Batch</span><span>2–20</span></button>
  </div>
+ <div class="modes" role="group" id="contentMode" aria-label="Video type">
+  <button type="button" id="topicMode" aria-pressed="true" data-ru="По теме">Topic</button>
+  <button type="button" id="adMode" aria-pressed="false" data-ru="Реклама">Ad</button>
+ </div>
+ </div>
+ <p id="briefHint" hidden>
+  <strong data-ru="Название — что предлагаете и для кого">Name — what you offer and who it’s for</strong>
+  <span data-ru="Например, Pass Polish — симулятор экзамена по польскому для иностранцев.">For example, Pass Polish — a Polish exam simulator for foreign students.</span>
+  <span data-ru="Пиши на языке озвучки. До 180 знаков с пометкой «Реклама».">Use the narration language. Up to 180 characters including the “Ad” label.</span>
+ </p>
  <form id="new">
-  <label id="singleField"><span data-ru="Тема">Topic</span><input name="topic" required minlength="3" maxlength="180" placeholder="What should the video explain?"></label>
+  <label id="singleField"><span><span id="topicLabel">Topic</span><span id="briefCount" hidden></span></span><input name="topic" required minlength="3" maxlength="180" placeholder="What should the video explain?"></label>
   <div id="batchFields" hidden>
    <div class="heading">
-    <label for="topics" data-ru="Одна тема на строку">One topic per line</label>
+    <label for="topics" id="topicsLabel">One topic per line</label>
     <label class="import"><span data-ru="Открыть .txt">Import .txt</span><input type="file" id="importTopics" accept=".txt,text/plain"></label>
    </div>
    <textarea name="topics" id="topics" rows="4" disabled aria-describedby="topicCount"></textarea>
@@ -176,6 +207,7 @@ summary{padding:12px 0 7px;font-size:14px;font-weight:600}
   <select id="batchPicker" aria-label="Batch history"><option value="">All videos</option></select>
  </div>
  <div id="queueMetrics" aria-live="polite"></div>
+ <p id="queueOther"></p>
  <p id="queueLine"></p>
  <div class="bar" id="batchBar" hidden><span></span></div>
  <div id="batchActions" hidden>
@@ -192,7 +224,7 @@ summary{padding:12px 0 7px;font-size:14px;font-weight:600}
 <div id="status" role="status"></div>
 <div id="history">
  <div id="jobs" class="grid"></div>
- <details id="earlier" hidden><summary></summary><div id="older" class="grid"></div></details>
+ <details id="earlier" open hidden><summary></summary><div id="older" class="grid"></div></details>
 </div>
 </main>
 <script>
@@ -222,6 +254,48 @@ const tr=(en,ru)=>ui==='ru'?ru:en;
 let batchMode=false,pendingBatch=null,batches=[],batchRequest=0,batchReceipt='';
 let batchId=hashBatch(),lastBatch=null,workJobs=null;
 const batchPicker=byId('batchPicker'),topicsField=byId('topics');
+let ads=false;
+// Recognize the same leading directives as promo_copy.AD. Free-form
+// descriptions need a prefix, commands pasted from the history do not.
+function explicitAd(topic){
+ const text=topic.replace(/^(?:пожалуйста|будь ласка|please|proszę)[, ]+/iu,'');
+ return /^(?:(?:сделай|сделать|сними|создай|создать|подготовь|напиши|сгенерируй|нужна|хочу|зроби|зробити|створи|зніми|згенеруй|підготуй|потрібна)\s+(?:(?:мне|мені|коротк\p{L}*|відео|видео|ролик|з)\s+){0,3})?(?:(?:відео|видео)?реклам[ау]|рекламн\p{L}+\s+(?:видео|відео|ролик)|промо(?:ролик)?)(?![\p{L}\d_])/iu.test(text)
+  ||/^(?:(?:write|create|make|produce|generate|build)\s+(?:me\s+)?(?:(?:an?|short|video)\s+){0,3})?(?:ad|advert|advertisement|commercial|promo(?:tional)?\s+video)\b/i.test(text)
+  ||/^(?:(?:zrób|stwórz|napisz|przygotuj|wygeneruj)\s+)?reklam[aę](?![\p{L}\d_])/iu.test(text);
+}
+function formatTopic(raw){
+ const text=raw.trim().replace(/\s+/g,' ').normalize('NFC');
+ return text&&ads&&!explicitAd(text)?tr('Ad: ','Реклама: ')+text:text;
+}
+function updateBriefCount(){
+ const length=Array.from(formatTopic(fields.topic.value)).length;
+ const count=byId('briefCount');
+ count.hidden=!ads;
+ count.textContent=length+' / 180';
+ count.classList.toggle('bad',length>180);
+}
+function renderFormat(){
+ byId('contentMode').setAttribute('aria-label',tr('Video type','Тип видео'));
+ byId('topicMode').setAttribute('aria-pressed',String(!ads));
+ byId('adMode').setAttribute('aria-pressed',String(ads));
+ byId('briefHint').hidden=!ads;
+ byId('topicLabel').textContent=ads?tr('Ad brief','Описание рекламы'):tr('Topic','Тема');
+ byId('topicsLabel').textContent=ads?tr('One brief per line','Одно описание на строку'):tr('One topic per line','Одна тема на строку');
+ fields.topic.placeholder=ads?tr('Name — offer and audience','Название — что и для кого'):tr('What should the video explain?','О чём рассказать в ролике?');
+ topicsField.placeholder=ads?
+  tr('Pass Polish — a Polish exam simulator for foreign students\nEarly Bird — coffee delivery for offices','Pass Polish — симулятор экзамена по польскому для иностранцев\nЗёрна — доставка кофе в офисы'):
+  tr('How do neutron stars form?\nWhat causes eclipses?\nHow do galaxies collide?','Как образуются нейтронные звёзды?\nПочему происходят затмения?\nКак сталкиваются галактики?');
+ updateBriefCount();
+}
+function selectFormat(ad){
+ ads=ad;
+ feedback.textContent='';
+ renderFormat();
+ previewBatch();
+}
+byId('topicMode').onclick=()=>selectFormat(false);
+byId('adMode').onclick=()=>selectFormat(true);
+fields.topic.addEventListener('input',()=>{feedback.textContent='';updateBriefCount()});
 function hashBatch(){
  const match=/^#batch=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/i.exec(location.hash);
  return match?match[1]:'';
@@ -230,17 +304,17 @@ function parseTopics(){
  const topics=[],bad=[],seen=new Set();
  let duplicates=0;
  topicsField.value.split(/\r\n?|\n/).forEach((raw,i)=>{
-  const topic=raw.trim().replace(/\s+/g,' ').normalize('NFC');
+  const topic=formatTopic(raw);
   if(!topic)return;
   const key=topic.toLowerCase();
   if(seen.has(key)){duplicates++;return}
   seen.add(key);
   const size=Array.from(topic).length;
-  if(size<3||size>180||/[\x00-\x1f\ud800-\udfff]/u.test(topic))bad.push(i+1);
+  if(Array.from(raw.trim()).length<3||size>180||/[\x00-\x1f\ud800-\udfff]/u.test(topic))bad.push(i+1);
   topics.push(topic);
  });
  let error='';
- if(bad.length)error=tr('Use 3–180 characters on lines ','От 3 до 180 символов в строках ')+bad.slice(0,8).join(', ');
+ if(bad.length)error=(ads?tr('Check brief lengths on lines ','Проверь длину описания в строках '):tr('Use 3–180 characters on lines ','От 3 до 180 символов в строках '))+bad.slice(0,8).join(', ');
  else if(topics.length<2||topics.length>20)error=tr('Enter 2–20 different topics.','Добавь от 2 до 20 разных тем.');
  return {topics,duplicates,error};
 }
@@ -252,7 +326,7 @@ function previewBatch(){
  if(error&&topics.length)count.textContent+=' · '+error;
  count.classList.toggle('bad',!!error&&topics.length>0);
  topicsField.setAttribute('aria-invalid',String(!!error&&topics.length>0));
- submit.querySelector('span').textContent=batchMode?tr('Start batch','Запустить серию'):tr('Create MP4','Создать MP4');
+ submit.querySelector('span').textContent=batchMode?tr('Start batch','Запустить серию'):ads?tr('Create ad','Создать рекламу'):tr('Create MP4','Создать MP4');
 }
 function setMode(multiple){
  batchMode=multiple;
@@ -325,8 +399,19 @@ function showQueue(){
  const waiting=jobs?.filter(j=>j.status==='queued').length;
  const running=jobs?.filter(j=>j.status==='running').length;
  const ready=batchId?lastBatch?.ready_count:jobs?.filter(j=>j.status==='ready').length;
- const blocked=batchId?lastBatch?.failed_count:jobs?.filter(j=>!isActive(j)&&j.status!=='ready').length;
- const metrics=[['running',running,tr('Running','В работе')],['waiting',waiting,tr('Queued','В очереди')],['ready',ready,tr('Ready','Готово')],['blocked',blocked,tr('No video','Без видео')]];
+ const count=status=>jobs?.filter(j=>j.status===status).length;
+ // Batch failed_count includes incomplete briefs and expired files. Count
+ // actual states separately so a clarification is never labelled a failure.
+ const metrics=[['total',jobs?.length,tr('Total','Всего')],['running',running,tr('Running','В работе')],
+  ['waiting',waiting,tr('Queued','В очереди')],['ready',ready,tr('Ready','Готово')],
+  ['needs_input',count('needs_input'),tr('Needs details','Уточнить')],['failed',count('failed'),tr('Failed','Ошибки')]];
+ const other=new Map();
+ for(const job of jobs||[]){
+  if(isActive(job)||['ready','needs_input','failed'].includes(job.status))continue;
+  const label=queueState(job);
+  other.set(label,(other.get(label)||0)+1);
+ }
+ byId('queueOther').textContent=Array.from(other,([label,total])=>label+' · '+total).join('   /   ');
  const markup=metrics.map(([kind,count,label])=>'<div class="metric" data-part="'+kind+'" data-total="'+Number(count||0)+'"><b>'+esc(count??'—')+'</b><span>'+label+'</span></div>').join('');
  const metricsBox=byId('queueMetrics');
  if(markup!==metricsBox._signature){metricsBox.innerHTML=markup;metricsBox._signature=markup}
@@ -352,7 +437,7 @@ function selectBatch(id,updateHash=true){
   const hash=id?'#batch='+id:'';
   if(hash!==location.hash)history.replaceState(null,'',location.pathname+location.search+hash);
  }
- earlier.open=false;showQueue();
+ showQueue();
 }
 async function openBatch(id,updateHash=true){
  view.value='user';
@@ -381,10 +466,9 @@ function localize(){
  });
  document.querySelectorAll('[data-ui]').forEach(button=>button.setAttribute('aria-pressed',String(ui===button.dataset.ui)));
  view.setAttribute('aria-label',tr('Video list','Список видео'));
- fields.topic.placeholder=tr('What should the video explain?','О чём рассказать в ролике?');
+ renderFormat();
  byId('modes').setAttribute('aria-label',tr('Creation mode','Режим создания'));
  batchPicker.setAttribute('aria-label',tr('Batch history','История серий'));
- topicsField.placeholder=tr('How do neutron stars form?\nWhat causes eclipses?\nHow do galaxies collide?','Как образуются нейтронные звёзды?\nПочему происходят затмения?\nКак сталкиваются галактики?');
  previewBatch();showQueue();
  if(currentJobs)showJobs(currentJobs);
  if(provider)showProvider();
@@ -407,6 +491,7 @@ async function api(path,options){
 }
 function jobMessage(j){
  const issue=j.error||'', attached=j.manifest||{};
+ if(attached.input_reason==='promo_brief'||/promo[_ ]brief/i.test(issue))return tr('Give the name and describe the offer in the narration language. For example, Pass Polish — a Polish exam simulator for foreign students.','Укажи название и опиши предложение на языке озвучки. Например, Pass Polish — симулятор экзамена по польскому для иностранцев.');
  if(j.status==='needs_connection'){
   if(provider?.ready)return tr('The connection is back. Use these settings to start a new video.','Связь с Google восстановлена. Перенеси запрос в форму, чтобы создать видео.');
   return tr('Check the Google connection above.','Проверь подключение Google в форме выше.');
@@ -427,6 +512,8 @@ function jobMessage(j){
   if(j.stage==='research')return tr('Could not prepare a complete script from the sources.','Не удалось составить сценарий по найденным источникам.');
   return tr('Video creation stopped. Check the details below.','Создание видео остановилось. Подробности ниже.');
  }
+ if(j.message==='Preparing the supplied advertising brief')return tr(j.message,'Готовим рекламный сценарий');
+ if(j.message==='Preparing original artwork')return tr(j.message,'Создаём графику для рекламы');
  const prepared=/^Prepared (\d+) of (\d+) unique photos/.exec(j.message);
  if(prepared)return tr('Images checked · ','Проверено изображений · ')+prepared[1]+' / '+prepared[2];
  if(j.stage==='visuals'&&/delayed retry/.test(j.message))return tr('Waiting for the image service','Ждём ответа от сервиса изображений');
@@ -438,16 +525,18 @@ function cardHTML(j){
  const id=esc(j.id), root=esc(base)+'/api/jobs/'+id;
  const action=(name,label)=>'<button type="button" data-action="'+name+'" data-id="'+id+'">'+label+'</button>';
  const state=queueState(j);
+ const promo=m.script_mode==='user brief advertisement'||m.input_reason==='promo_brief'||/promo[_ ]brief/i.test(j.error||'');
  const lang={en:'English',pl:'Polski',ru:'Русский',uk:'Українська'}[j.language]||j.language;
  const time=new Date(j.created_at).toLocaleString(ui,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
- let html='<article class="job" id="job-'+id+'" tabindex="-1" data-job-id="'+id+'" data-topic="'+esc(j.topic)+'" data-language="'+esc(j.language)+'" data-duration="'+Number(j.duration_s)+'" data-origin="'+esc(j.origin)+'" data-state="'+esc(j.status)+'">'+
+ let html='<article class="job" id="job-'+id+'" tabindex="-1" data-job-id="'+id+'" data-topic="'+esc(j.topic)+'" data-language="'+esc(j.language)+'" data-duration="'+Number(j.duration_s)+'" data-origin="'+esc(j.origin)+'" data-state="'+esc(j.status)+'" data-promo="'+promo+'">'+
   '<div class="meta"><span class="pill state">'+esc(state)+'</span><span>'+esc(lang)+' · '+Number(j.duration_s)+tr(' s',' с')+'</span><time>'+esc(time)+'</time></div><h2>'+esc(j.topic)+'</h2>';
+ if(promo&&ready)html+='<p class="brief">'+tr('Ad based on your description','Реклама по твоему описанию')+'</p>';
  if(j.subject_warning)html+='<p class="warn">'+esc(tr(j.subject_warning,'У этого старого видео источник не соответствует теме. Проверь его перед публикацией.'))+'</p>';
  if(active){
   const progress=Math.max(0,Math.min(100,Number(j.progress)||0));
   html+='<div class="heading">'+esc(jobMessage(j))+'<strong>'+progress+'%</strong></div><div class="bar"><span style="width:'+progress+'%"></span></div>';
  }else if(!ready)html+='<p>'+esc(jobMessage(j))+'</p>';
- if(m.resolved_topic&&m.resolved_topic!==j.topic)html+='<p>'+tr('Source topic · ','Тема источника · ')+esc(m.resolved_topic)+'</p>';
+ if(!promo&&m.resolved_topic&&m.resolved_topic!==j.topic)html+='<p>'+tr('Source topic · ','Тема источника · ')+esc(m.resolved_topic)+'</p>';
  if(ready){
   html+='<video controls playsinline preload="none" aria-label="'+esc(j.topic)+'" src="'+root+'/video"></video><div class="actions"><a href="'+root+'/video" download>'+tr('Download MP4','Скачать MP4')+'</a>';
   if(m.subtitle_count)html+='<a href="'+root+'/captions" download>'+tr('Subtitles (SRT)','Субтитры SRT')+'</a>';
@@ -455,19 +544,20 @@ function cardHTML(j){
   html+='<a href="'+root+'/manifest">'+tr('Media audit','Данные видео')+'</a></div>';
  }
  if(ready&&m.media_providers?.length){
-  const media={commons:'Wikimedia Commons',pexels:'Pexels',pixabay:'Pixabay','studio schematic':tr('Studio diagrams','Схемы студии')};
+  const media={commons:'Wikimedia Commons',pexels:'Pexels',pixabay:'Pixabay','studio schematic':tr('Studio diagrams','Схемы студии'),'studio artwork':tr('Studio artwork','Графика студии')};
   html+='<p class="media">'+tr('Visuals · ','Изображения · ')+esc(m.media_providers.map(name=>media[name]||name).join(' · '))+'</p>';
  }
- if(m.script||m.sources?.length||m.input_needed){
-  html+='<details><summary>'+tr('Script and cited sources','Сценарий и источники')+'</summary>';
+ if(m.script||m.sources?.length||(!promo&&m.input_needed)){
+  html+='<details><summary>'+(promo?tr('Ad script and brief','Сценарий и описание рекламы'):tr('Script and cited sources','Сценарий и источники'))+'</summary>';
   if(m.script)html+='<p>'+esc(m.script)+'</p>';
-  if(m.input_needed)html+='<p>'+esc(m.input_needed)+'</p>';
-  for(const s of m.sources||[])if(/^https?:\/\//i.test(s.url))html+='<p><a target="_blank" rel="noreferrer" href="'+esc(s.url)+'">'+esc(s.title)+'</a></p>';
+  if(!promo&&m.input_needed)html+='<p>'+esc(m.input_needed)+'</p>';
+  if(promo)html+='<p>'+tr('Your description · ','Твоё описание · ')+esc(j.topic)+'</p>';
+  if(!promo)for(const s of m.sources||[])if(/^https?:\/\//i.test(s.url))html+='<p><a target="_blank" rel="noreferrer" href="'+esc(s.url)+'">'+esc(s.title)+'</a></p>';
   html+='</details>';
  }
  if(ready){
   const review={approved:tr('Approved','Одобрено'),changes_requested:tr('Changes requested','Нужны правки'),pending:tr('Pending review','Ожидает проверки')}[j.review_status]||j.review_status;
-  html+='<details><summary>'+esc(review)+'</summary><div class="buttons">'+action('approved',tr('Approve','Одобрить'))+action('changes_requested',tr('Request changes','Нужны правки'))+(m.resolved_entity_id?action('wrong_subject',tr('Wrong subject','Другая тема')):'')+'</div></details>';
+  html+='<details><summary>'+esc(review)+'</summary><div class="buttons">'+action('approved',tr('Approve','Одобрить'))+action('changes_requested',tr('Request changes','Нужны правки'))+(!promo&&m.resolved_entity_id?action('wrong_subject',tr('Wrong subject','Другая тема')):'')+'</div></details>';
  }
  if(j.error)html+='<details><summary>'+tr('Error details','Подробности ошибки')+'</summary><p class="error">'+esc(j.error)+'</p></details>';
  if(!active)html+='<div class="buttons">'+action('clarify',ready?tr('Use these settings','Использовать параметры'):tr('Edit request','Перенести в форму'))+'</div>';
@@ -507,7 +597,7 @@ function showJobs(jobs){
  }
  patchCards(byId('older'),older);
  earlier.hidden=!older.length;
- earlier.querySelector('summary').textContent=tr('Earlier incomplete requests','Прошлые попытки без видео')+' ('+older.length+')';
+ earlier.querySelector('summary').textContent=tr('Previous requests needing attention','Прошлые запросы, требующие внимания')+' ('+older.length+')';
 }
 async function draw(){
  const sequence=++requestNo,selected=view.value,selectedBatch=batchId;
@@ -543,6 +633,7 @@ async function draw(){
 function refill(card){
  setMode(false);
  fields.topic.value=card.dataset.topic;
+ selectFormat(card.dataset.promo==='true'||explicitAd(card.dataset.topic));
  fields.language.value=card.dataset.language;
  fields.duration_s.value=card.dataset.duration;
  saveOptions();
@@ -577,6 +668,7 @@ function restoreSubmission(){
  restore(fields.language,pendingBatch.request.language);
  restore(fields.duration_s,String(pendingBatch.request.duration_s));
  setMode(true);
+ selectFormat(pendingBatch.request.topics.every(explicitAd));
  feedback.textContent=tr('A batch was not confirmed. Check the queue before submitting again.','Нет подтверждения запуска серии. Проверь очередь перед повторной отправкой.');
 }
 function batchToken(request){
@@ -594,13 +686,18 @@ form.addEventListener('submit',async event=>{
  event.preventDefault();
  if(!provider?.ready||submitting)return;
  const multiple=batchMode;
- const topic=fields.topic.value.trim().replace(/\s+/g,' ');
+ const rawTopic=fields.topic.value;
+ const topic=formatTopic(rawTopic);
  const config={language:fields.language.value,duration_s:Number(fields.duration_s.value)};
  const selection=parseTopics();
  if(multiple&&selection.error){
   feedback.textContent=selection.error;topicsField.focus();return;
  }
- if(!multiple&&topic.length<3){
+ if(!multiple&&Array.from(topic).length>180){
+  feedback.textContent=tr('Shorten the description. The limit is 180 characters including the ad label.','Сократи описание до 180 знаков вместе с пометкой «Реклама».');
+  fields.topic.focus();return;
+ }
+ if(!multiple&&Array.from(rawTopic.trim()).length<3){
   feedback.textContent=tr('Enter at least 3 characters.','Введи тему длиной от трёх символов.');
   fields.topic.focus();return;
  }
@@ -617,7 +714,7 @@ form.addEventListener('submit',async event=>{
    clearSubmission();
    if(topicsField.value===raw)topicsField.value='';
    previewBatch();
-  }else if(fields.topic.value.trim().replace(/\s+/g,' ')===topic)fields.topic.value='';
+  }else if(fields.topic.value===rawTopic){fields.topic.value='';updateBriefCount()}
   feedback.textContent=response.existing&&!multiple?tr('This video is already in progress.','Это видео уже создаётся.'):'';
   await openBatch(multiple?response.id:'');
   if(multiple){

@@ -181,7 +181,7 @@ def compact(api, row, positions):
         result['queue_position'] = positions.get(job['id'],0)
     full = result.get('manifest') or {}
     if full:
-        keys = ('script','sources','resolved_topic','resolved_entity_id','input_needed','input_reason','output_license','subtitle_count')
+        keys = ('script','script_mode','sources','resolved_topic','resolved_entity_id','input_needed','input_reason','output_license','subtitle_count')
         result['manifest'] = {key:full[key] for key in keys if key in full}
         result['manifest']['media_providers'] = sorted({v['provider'] for v in full.get('visuals',[]) if v.get('provider')})
     return result

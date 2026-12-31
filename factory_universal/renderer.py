@@ -32,7 +32,7 @@ def render(jid,payload,data=Path('/data')):
   path=Path(scene['asset_path']).resolve()
   if not path.is_relative_to(data/'visuals'/jid) or not path.is_file():raise ValueError('image is outside job-owned directory')
   if "'" in str(path) or '\n' in str(path):raise ValueError('invalid image path')
-  if scene['media_type'] not in {'photo','diagram'} or start!=cursor or end<=start or start%100 or end%100:raise ValueError('image timeline is invalid')
+  if scene['media_type'] not in ({'artwork'} if payload.get('format')=='advertisement' else {'photo','diagram'}) or start!=cursor or end<=start or start%100 or end%100:raise ValueError('image timeline is invalid')
   sha=digest(path)
   if sha!=scene['asset_sha256'] or sha in hashes:raise ValueError('image hash changed or duplicated')
   if scene['asset_width']!=1080 or scene['asset_height']!=1920:raise ValueError('card dimensions changed')
@@ -46,6 +46,9 @@ def render(jid,payload,data=Path('/data')):
  timeline=directory/'timeline.ffconcat';timeline.write_text('\n'.join(lines)+'\n')
  output=directory/'final.mp4';draft=directory/'rendering.mp4'
  command=['ffmpeg','-nostdin','-y','-v','error','-f','concat','-safe','0','-i',str(timeline),'-i',str(audio),'-map','0:v:0','-map','1:a:0','-vf','fps=30,scale=in_range=full:out_range=tv,format=yuv420p','-af','apad=whole_dur='+str(requested/1000),'-c:v','libx264','-pix_fmt','yuv420p','-color_range','tv','-threads','2','-preset','veryfast','-crf','20','-c:a','aac','-b:a','192k','-t',str(requested/1000),'-frames:v',str(requested*30//1000),'-movflags','+faststart',str(draft)]
+ if payload.get('format')=='advertisement':
+  # Four frames of dissolve at each poster cut, preserving the original timebase and voice.
+  command[command.index('-vf')+1]+=',tmix=frames=5'
  attribution=payload.get('attribution');credits_text=json.dumps(attribution,ensure_ascii=False,indent=2) if attribution else ''
  if attribution:
   if len(credits_text.encode())>60000:raise ValueError('Attribution metadata exceeds the bounded size')

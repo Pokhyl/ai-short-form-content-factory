@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import base64, hashlib, threading, json, os, re, shutil, sqlite3, subprocess, time, urllib.parse, urllib.request, uuid, wave, unicodedata, sys, signal, math
 import production
+import promo_copy
 from datetime import datetime, timezone
 from html.parser import HTMLParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,7 +25,7 @@ ROOT.mkdir(parents=True,exist_ok=True)
 
 def implementation_hashes():
  base=Path(__file__).parent
- return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py','cosmology.py','captions.py','photo_index.py','explain.py','science_art.py','stock.py','production.py')}
+ return {name:hashlib.sha256((base/name).read_bytes()).hexdigest() for name in ('app.py','storyboard.py','visual_verifier.py','photo_duplicates.py','renderer.py','alignment_core.py','source_translation.py','occupational_sources.py','operational_examples.py','schematics.py','cosmology.py','captions.py','photo_index.py','explain.py','science_art.py','stock.py','production.py','promo_art.py','promo_copy.py','promotion.py','promo_business.py')}
 
 def now(): return datetime.now(timezone.utc).isoformat()
 class JobConnection(sqlite3.Connection):
@@ -3173,7 +3174,7 @@ def reuse_alignment(jid,lang,script,scene_inputs,measured,source):
    (lang,SELECTED_VOICES[lang][1],measured['text_sha256'],sha,sha)).fetchall()
  from alignment_core import _build_scene_timings
  from schematics import transcript_aliases
- aliases=transcript_aliases(source,lang,script) if source.get('schematic_plan') else {}
+ aliases=transcript_aliases(source,lang,script) if source.get('schematic_plan') else source.get('promo_aliases',{})
  for row in rows:
   prior=safe_id(row['id'])
   if not prior or prior==jid:continue
@@ -3244,6 +3245,10 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
    planning_seconds=max(5,min(90,duration+shift))
   else:planning_seconds=max(10,min(90,round(planning_seconds*(duration*1000-500)/max(actual,1))))
  else:raise ValueError('three distinct natural narration texts did not fit; no speed change or voice substitution')
+ return align_recording(jid,lang,duration,slots,path,measured,attempts,script,sources)
+
+def align_recording(jid,lang,duration,slots,path,measured,attempts,script,sources):
+ actual=measured['duration_ms']
  # Align the exact, unmodified natural audio through the existing media worker.
  release_pixel_verifier()
  final=VOICE/jid/'final.mp3';final.parent.mkdir(parents=True,exist_ok=True)
@@ -3262,7 +3267,7 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
    message=failure.get('message','')
    raw_alignment=DATA/'alignments'/jid/'whisper.json'
    from schematics import transcript_aliases
-   aliases=transcript_aliases(sources[0],lang,script) if sources[0].get('schematic_plan') else {}
+   aliases=transcript_aliases(sources[0],lang,script) if sources[0].get('schematic_plan') else sources[0].get('promo_aliases',{})
    tokenizer_issue='lexical tokens do not reconstruct' in message
    alias_issue=bool(aliases and ('lexical coverage below' in message or 'lexical alignment coverage below' in message))
    if error.code!=422 or not (tokenizer_issue or alias_issue) or not raw_alignment.is_file():raise ValueError('Narration alignment failed: '+(message or 'HTTP '+str(error.code))) from error
@@ -3732,12 +3737,34 @@ def operational_example(sources,topic,lang,duration):
  source['operational_steps']=cited_steps(source,sentences)
  return [source] if source['operational_steps'] and plan_script([source],topic,lang,duration) else []
 
+def render_and_verify(jid,payload,cuts):
+  from captions import write_srt
+  update(jid,stage='render',progress=80,message='Rendering 1080×1920 MP4 and decoding the complete file')
+  rendered=post_render(jid,payload)
+  video=Path(rendered['storage_path'])
+  subtitle_count=write_srt(video.parent/'captions.srt',cuts)
+  full=subprocess.run(['ffmpeg','-nostdin','-v','error','-i',str(video),'-f','null','-'],capture_output=True,text=True,timeout=150)
+  if full.returncode:raise ValueError('full MP4 decode failed')
+  if not rendered.get('qa_passed'):raise ValueError('media-worker render QA failed')
+  return rendered,subtitle_count
+
+def publish_result(jid,manifest):
+  (RENDER/jid/'universal-manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
+  shutil.rmtree(VISUAL/jid,ignore_errors=True);shutil.rmtree(VOICE/jid,ignore_errors=True);shutil.rmtree(ROOT/'tmp'/jid,ignore_errors=True)
+  update(jid,status='ready',stage='review',progress=100,message='MP4 ready for review; listening approval pending',manifest=json.dumps(manifest,ensure_ascii=False),error=None)
+
 def run_job(jid):
  j=get_job(jid);topic=j['topic'];lang=j['language'];duration=j['duration_s']
  try:
   connection=google_connection_status()
   if not connection['ready']:
    update(jid,status='needs_connection',stage='connection',progress=0,message=connection['message'],error=None);return
+  # A business brief is the source. Never feed an advertising directive to full-text search.
+  brief=promo_copy.parse(topic)
+  if brief:
+   import promotion
+   publish_result(jid,promotion.make(sys.modules[__name__],jid,topic,lang,duration,brief))
+   return
   update(jid,status='running',stage='research',progress=5,message='Finding cited facts in the selected language')
   sources=relevant_sources(load_sources(topic,lang,duration),topic,lang)
   if not sources:
@@ -3818,7 +3845,7 @@ def run_job(jid):
   visual_count=len(selected)
   beat_count=visual_state['beat_count'];beat_for_shot=visual_state['beat_for_shot'];shots_per_beat=visual_state['shots_per_beat'];first_shot=visual_state['first_shot']
   audio_sha=hashlib.sha256(mp3.read_bytes()).hexdigest();target=duration*1000;beat_starts=[sum(slot_targets[:i]) for i in range(beat_count)];cursor=0;scenes=[]
-  from captions import aligned_cuts,write_srt
+  from captions import aligned_cuts
   from schematics import transcript_aliases
   aliases=transcript_aliases(sources[0],lang,visual_state['script']) if sources[0].get('schematic_plan') else {}
   groups=aligned_cuts(jid,slots,shots_per_beat,beat_starts[1:]+[target],audio_ms,DATA/'alignments'/jid/'whisper.json',aliases)
@@ -3834,18 +3861,13 @@ def run_job(jid):
    if speech_end<=speech_start:speech_start=cursor;speech_end=min(end,cursor+1)
    scenes.append({'scene_uuid':str(uuid.uuid4()),'shot_uuid':item['shot'],'visual_asset_id':str(uuid.uuid4()), 'media_type':item['row'].get('media_type','photo'),'asset_sha256':item['hash'],'asset_path':str(item['path']),'asset_width':1080,'asset_height':1920,'scene_order':i+1,'segment_start_ms':cursor,'segment_end_ms':end,'speech_start_ms':speech_start,'speech_end_ms':speech_end})
    cursor=end
-  update(jid,stage='render',progress=80,message='Rendering 1080×1920 MP4 and decoding the complete file')
   attribution=output_credits([sources[index] for index in sorted({slot['source_index'] for slot in slots})],visual_rows)
-  rendered=post_render(jid,{'attribution':attribution,'input_audio_sha256':audio_sha,'audio_duration_ms':audio_ms,'target_duration_ms':target,'requested_duration_ms':duration*1000,'scenes':scenes})
-  video=Path(rendered['storage_path'])
-  subtitle_count=write_srt(video.parent/'captions.srt',cuts)
-  full=subprocess.run(['ffmpeg','-nostdin','-v','error','-i',str(video),'-f','null','-'],capture_output=True,text=True,timeout=150)
-  if full.returncode:raise ValueError('full MP4 decode failed')
-  if not rendered.get('qa_passed'):raise ValueError('media-worker render QA failed')
+  rendered,subtitle_count=render_and_verify(jid,{'attribution':attribution,'input_audio_sha256':audio_sha,'audio_duration_ms':audio_ms,'target_duration_ms':target,'requested_duration_ms':duration*1000,'scenes':scenes},cuts)
   manifest={'version':'universal-2','subtitle_count':subtitle_count,'output_license':OUTPUT_LICENSE,'attribution':attribution,'implementation_hashes':implementation_hashes(),'job_id':jid,'topic':topic,'language':lang,'requested_duration_s':duration,'visual_search_topic':media_topic,'created_at':now(),'script':' '.join(x['text'] for x in slots),'resolved_topic':slots[0].get('resolved_topic',topic),'resolved_entity_id':sources[0].get('entity_profile',{}).get('id'),'script_mode':'source-grounded overview','llm_calls':0,'sources':[{'title':x['title'],'url':x['url'],'retrieval_note':x.get('retrieval_note'),'source_type':x.get('source_type','article'),'revision_id':x.get('revision_id'),'revision_url':x.get('revision_url'),'label':x.get('label'),'description':x.get('description')} for x in sources],'beats':[{'order':i+1,'caption':s['text'],**beat_source(s,sources[s['source_index']]),'source_title':sources[s['source_index']]['title'],'source_url':sources[s['source_index']]['url']} for i,s in enumerate(slots)],'visuals':[{'order':i+1,'provider':x['provider'],'provider_id':x['id'],'alt':x['alt'],'creator':x['creator'],'creator_url':x['creator_url'],'width':x.get('width'),'height':x.get('height'),'provider_page':x['source_url'],'license':x.get('license'),'license_url':x.get('license_url'),'changes':x.get('changes'),'search_query':x.get('query',topic),'caption':x['caption'],'display_caption':x['display_caption'],'source_article':x['article_url'],'source_title':x['article_title'],'asset_sha256':x['asset_sha256'],'media_type':x.get('media_type','photo'),'pixel_verification':x.get('pixel_verification'),'schematic_verification':x.get('schematic_verification'),'visual_target':x.get('visual_target'),'visual_role':x.get('visual_role')} for i,x in enumerate(visual_rows)],'narration':voice_audit,'render':rendered,'audit':{'shots_required':visual_count,'narration_beats':beat_count,'unique_assets':len({x['asset_sha256'] for x in visual_rows}),'images_per_narration_beat':shots_per_beat,'minimum_two_images_per_beat':all(count>=2 for count in shots_per_beat),'average_shot_duration_ms':target/visual_count,'source_count':len(sources),'all_visuals_have_provenance':all(x['source_url'] and x['article_url'] for x in visual_rows),'images_verified_before_voice':True, 'all_images_pixel_checked':all(x.get('pixel_verification',{}).get('passed') for x in visual_rows),'all_images_photographically_screened':all(x.get('pixel_verification',{}).get('photographic_screen',{}).get('passed') for x in visual_rows),'all_visuals_verified':all(x.get('schematic_verification',{}).get('passed') if x.get('media_type')=='diagram' else x['pixel_verification']['passed'] and x['pixel_verification'].get('photographic_screen',{}).get('passed') for x in visual_rows),'schematic_shots':sum(x.get('media_type')=='diagram' for x in visual_rows),'scene_plan_version':'source-linked-v3','source_linked_shots':sum(bool(x.get('visual_target')) for x in visual_rows),'establishing_shots':sum(x.get('visual_role')=='establishing' for x in visual_rows),'full_decode':True,'renderer_gates':rendered.get('qa_gates',{})},'retention_days':30}
-  (RENDER/jid/'universal-manifest.json').write_text(json.dumps(manifest,ensure_ascii=False,indent=2))
-  shutil.rmtree(VISUAL/jid,ignore_errors=True);shutil.rmtree(VOICE/jid,ignore_errors=True);shutil.rmtree(ROOT/'tmp'/jid,ignore_errors=True)
-  update(jid,status='ready',stage='review',progress=100,message='MP4 ready for review; listening approval pending',manifest=json.dumps(manifest,ensure_ascii=False),error=None)
+  publish_result(jid,manifest)
+ except promo_copy.Incomplete:
+  partial={'input_reason':'promo_brief','script_mode':'user brief advertisement'}
+  update(jid,status='needs_input',stage='brief',progress=0,message='Enter the product name and description in the narration language.',error=None,manifest=json.dumps(partial))
  except Exception as e:
   for p in (VISUAL/jid,VOICE/jid,ROOT/'tmp'/jid):shutil.rmtree(p,ignore_errors=True)
   stage=(get_job(jid) or {}).get('stage','unknown')
