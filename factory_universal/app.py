@@ -2212,6 +2212,13 @@ def photo_origin(p):
 
 def photo_origins(p):
  origins={photo_origin(p)}
+ # A photo and a preview of the same sequence can have different Flickr
+ # identifiers and enough motion to pass the crop/resize test.
+ if p.get('provider')=='commons':
+  title=(p.get('depiction') or '').replace('_',' ')
+  match=re.fullmatch(r'File:(?:Video\s*[-–—]\s*)?(.{24,})\s+\(\d{9,12}\)\.\w{2,5}',title,re.I)
+  if match and len(set(tokens(match[1])))>=5:
+   origins.add(('commons-sequence',' '.join(tokens(match[1])),(p.get('creator') or '').casefold()))
  # Commons derivatives can have unrelated filenames but retain the original
  # descriptive caption. Prefer diversity over multiple crops from that source.
  if p.get('provider')=='commons' and p.get('identity_verification'):

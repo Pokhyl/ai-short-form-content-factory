@@ -71,6 +71,15 @@ class Reliability(unittest.TestCase):
         self.assertLess(app.photo_score({**media,"alt":"A simulated landscape."},slot,"Mars"),0)
         self.assertFalse(app.institutional_gallery_photo({**media,"creator":"Private"},profile))
 
+    def test_sequence_and_still(self):
+        title="Dust Storm on Mars, Amazonis Planitia - ESA Mars Express"
+        def origins(name):
+            return app.photo_origins({"provider":"commons","depiction":"File:"+name,"creator":"A"})
+        still=origins(title+" (54564338572).jpg")
+        self.assertTrue(still & origins("Video - "+title+" (54565399164).jpg"))
+        self.assertFalse(still & origins(title.replace("Amazonis Planitia","Olympus Mons")+" (54565399164).jpg"))
+        self.assertFalse(origins("Mars (54565399164).jpg") & origins("Mars (54564338572).jpg"))
+
     def test_asset_metadata(self):
         image = {"depiction":"File:Galaxy field.jpg","alt":"Hubble Deep Field galaxies observed by NASA."}
         self.assertGreater(cosmology.observation_score(image),0)
