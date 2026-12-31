@@ -141,6 +141,27 @@ class Reliability(unittest.TestCase):
                 app.prepare_selected_narration(src,"Test","uk","no-job",45)
             voice.assert_not_called()
 
+    def test_spoken_tenths(self):
+        text = "Це сталося на ранній стадії розширення Всесвіту приблизно 13,8 мільярда років тому."
+        speech = text.replace("13,8","13 цілих 8 десятих")
+        self.assertEqual(app.selected_voice_request("uk",text)["input"]["text"],speech)
+        self.assertEqual(captions.spoken_form(speech,"uk"),speech)
+        self.assertEqual(captions.spoken_form(text,"ru"),text)
+        self.assertEqual(captions.spoken_form("1,2 мільйона","uk"),"одна ціла дві десятих мільйона")
+        self.assertEqual(captions.spoken_form("22,5 мільйона","uk"),"двадцять дві цілих 5 десятих мільйона")
+        for value in ("13,81 мільярда","13,8 тисячі", "122,5 мільйона"):
+            self.assertEqual(captions.spoken_form(value,"uk"),value)
+        slots=[{"language":"uk","text":text}]
+        self.assertEqual(app.narration_digest("uk", slots),hashlib.sha256(speech.encode()).hexdigest())
+        with tempfile.TemporaryDirectory() as tmp:
+            raw=Path(tmp)/"whisper.json"
+            raw.write_text("{}")
+            with patch.object(captions,"_build_scene_timings",return_value={"scene_timings":[{"end_ms":4100},{"start_ms":4300}]}) as align:
+                cuts=captions.aligned_cuts(str(uuid.uuid4()),slots,[2],[9000],8600,raw)[0]
+                self.assertEqual(" ".join(line for line,end in cuts),text)
+                self.assertEqual(align.call_args.args[0],speech)
+                self.assertEqual(" ".join(row["narration"] for row in align.call_args.args[1]),speech)
+
     def test_caption_timing(self):
         text = "Приблизно через 380 тисяч років після Великого Вибуху температура знизилася до 3000 Кельвінів."
         parts = captions.phrases(text,2)

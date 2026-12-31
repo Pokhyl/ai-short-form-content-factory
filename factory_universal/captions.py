@@ -2,7 +2,27 @@
 import json
 import re
 import uuid
+import unicodedata
 from alignment_core import _build_scene_timings
+
+
+def spoken_form(text, language):
+    """Make Ukrainian tenths unambiguous in speech, preserving printed source values."""
+    text = unicodedata.normalize("NFC", text).replace(chr(0x301), "")
+    if language != "uk":
+        return text
+
+    def tenths(match):
+        whole, fraction = match.groups()
+        one = whole.endswith("1") and not whole.endswith("11")
+        if whole[-1] in "12" and whole not in ("11", "12"):
+            tens = ("", "", "двадцять", "тридцять", "сорок", "п’ятдесят", "шістдесят", "сімдесят", "вісімдесят", "дев’яносто")
+            whole = (tens[int(whole)//10] + " " + {"1": "одна", "2": "дві"}[whole[-1]]).strip()
+        unit = "ціла" if one else "цілих"
+        suffix = {"1": "одна десята", "2": "дві десятих"}.get(fraction, fraction + " десятих")
+        return f"{whole} {unit} {suffix}"
+
+    return re.sub(r"(?<![\w.,])([1-9]\d?|0),([1-9])(?=\s+(?:мільярда|мільйона)\b)", tenths, text)
 
 
 def phrases(text, count):
@@ -47,9 +67,9 @@ def aligned_cuts(job_id, slots, counts, ends, audio_ms, raw, aliases=None):
             for slot, n, a, b in zip(slots, counts, [0]+ends[:-1], ends, strict=True)]
     if not raw.is_file() or all(len(chunks) == 1 for chunks in groups):
         return base
-    narration = " ".join(slot.get("spoken_text", slot["text"]) for slot in slots)
+    narration = " ".join(spoken_form(slot.get("spoken_text", slot["text"]), slot.get("language")) for slot in slots)
     rows = [{"scene_uuid":str(uuid.uuid5(uuid.UUID(job_id), f"cue:{k}:{i}")),
-             "scene_key":f"{k}.{i}", "narration":chunk}
+             "scene_key":f"{k}.{i}", "narration":spoken_form(chunk, slots[k].get("language"))}
             for k, group in enumerate(groups) for i,chunk in enumerate(group)]
     try:
         timing = _build_scene_timings(narration, rows, json.loads(raw.read_text()), audio_ms,

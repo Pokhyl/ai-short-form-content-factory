@@ -7,6 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 from visual_verifier import VisualVerifier
+from captions import spoken_form
 
 DATA=Path('/data'); ROOT=DATA/'factory-universal'; DB=ROOT/'jobs.sqlite3'
 RENDER=DATA/'renders'; VISUAL=DATA/'visuals'; VOICE=DATA/'voiceovers'
@@ -2808,7 +2809,7 @@ def download_photo(c,dest):
 SELECTED_VOICES={'en':('en-US','en-US-Chirp3-HD-Algenib'),'pl':('pl-PL','pl-PL-Chirp3-HD-Enceladus'),'ru':('ru-RU','ru-RU-Wavenet-D'),'uk':('uk-UA','uk-UA-Chirp3-HD-Enceladus')}
 def selected_voice_request(lang,text):
  locale,voice=SELECTED_VOICES[lang]
- text=unicodedata.normalize('NFC',text).replace(chr(0x301),'')
+ text=spoken_form(text,lang)
  return {'input':{'text':text},'voice':{'languageCode':locale,'name':voice},'audioConfig':{'audioEncoding':'MP3'}}
 GOOGLE_STATUS_LOCK=threading.Lock()
 def google_connection_status(force=False):
@@ -3184,7 +3185,8 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   if not slots or len(slots)>duration//5:raise IllustratedNarrationUnavailable('no complete source narration fits the natural speaking budget')
   if before_send is not None:
    slots=prepare_illustrated_slots(sources,topic,lang,duration,planning_seconds,slots,before_send,seen,direction)
-  script=' '.join(slot.get('spoken_text',slot['text']) for slot in slots);spoken=selected_voice_request(lang,script)['input']['text'];identity=hashlib.sha256(spoken.encode()).hexdigest()
+  script=' '.join(spoken_form(slot.get('spoken_text',slot['text']),lang) for slot in slots)
+  identity=hashlib.sha256(script.encode()).hexdigest()
   measured_plan=completed_plan and identity==narration_digest(lang,completed_plan)
   minimum=scene_narration_floor(sources,topic,duration)
   if minimum and not measured_plan and natural_duration_ms(script,lang)<minimum:
@@ -3192,13 +3194,13 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
   if attempts and attempts[-1].get('characters') and source_overview_mode(sources):
    low,high=natural_voice_window(duration)
    prior=attempts[-1]
-   projected=len(spoken)*prior['duration_ms']/prior['characters']
+   projected=len(script)*prior['duration_ms']/prior['characters']
    if abs(projected-(low+high)/2)>=abs(prior['duration_ms']-(low+high)/2) and not low<=projected<=high:
     raise IllustratedNarrationUnavailable('The illustrated script could not get closer to the requested narration duration')
   if identity in seen:raise ValueError('Duplicate narration prevented before synthesis')
   seen.add(identity)
   update(jid,stage='voice',progress=50,message='Creating narration with your selected '+lang.upper()+' voice; attempt '+str(attempt))
-  path,measured=google_voice_once(lang,script,jid,attempt);measured={**measured,'internal_duration_estimate_ms':measured_sentence_ms(spoken,lang)};attempts.append(measured);actual=measured['duration_ms']
+  path,measured=google_voice_once(lang,script,jid,attempt);measured={**measured,'internal_duration_estimate_ms':measured_sentence_ms(script,lang)};attempts.append(measured);actual=measured['duration_ms']
   low,high=natural_voice_window(duration)
   if low<=actual<=high:break
   if source_overview_mode(sources):
@@ -3218,7 +3220,7 @@ def prepare_selected_narration(sources,topic,lang,jid,duration,before_send=None)
  release_pixel_verifier()
  final=VOICE/jid/'final.mp3';final.parent.mkdir(parents=True,exist_ok=True)
  with final.open('xb') as output:output.write(path.read_bytes())
- scene_inputs=[{'scene_uuid':str(uuid.uuid5(uuid.UUID(jid),'spoken:'+str(i))),'scene_key':str(i),'narration':slot.get('spoken_text',slot['text'])} for i,slot in enumerate(slots)]
+ scene_inputs=[{'scene_uuid':str(uuid.uuid5(uuid.UUID(jid),'spoken:'+str(i))),'scene_key':str(i),'narration':spoken_form(slot.get('spoken_text',slot['text']),lang)} for i,slot in enumerate(slots)]
  payload={'language_code':lang,'narration':script,'audio_sha256':measured['audio_sha256'],'audio_duration_ms':actual,'scenes':scene_inputs}
  update(jid,stage='alignment',progress=55,message='Aligning captions to the exact selected voice recording')
  alignment=reuse_alignment(jid,lang,script,scene_inputs,measured,sources[0] if sources else {})
