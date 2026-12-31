@@ -1,5 +1,5 @@
 """Check Studio in isolated Chrome; default is read-only, submission is explicit and recorded."""
-import argparse,json,datetime
+import argparse,json,datetime,uuid
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -7,13 +7,51 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--base-url',default='https://studio.hodor.com.pl')
 parser.add_argument('--receipt',required=True)
 parser.add_argument('--chrome-executable')
-parser.add_argument('--submit-topic')
+mode=parser.add_mutually_exclusive_group()
+mode.add_argument('--submit-topic')
+mode.add_argument('--check-job',type=uuid.UUID,help='Read-only playback and export check of an existing post-SRT user job')
 parser.add_argument('--language',choices=['en','pl','ru','uk'],default='uk')
 parser.add_argument('--duration',type=int,choices=[15,30,45,60],default=45)
 args=parser.parse_args();target=Path(args.receipt)
 if target.exists():raise SystemExit('Receipt exists; inspect it instead of replaying a submission')
 target.parent.mkdir(parents=True,exist_ok=True)
 receipt={'page_errors':[],'authenticated':False,'submission_attempted':False,'passed':False}
+def check_delivery(page,jid):
+ card=page.locator(f'article[data-job-id="{jid}"][data-origin="user"][data-state="ready"]')
+ card.wait_for(timeout=15000)
+ def fetch(kind,**kwargs):
+  href=card.locator(f'a[href$="/{jid}/{kind}"]').get_attribute('href')
+  assert href.startswith('/') and not href.startswith('//')
+  return page.request.get(page.evaluate('location.origin')+href,**kwargs)
+ manifest=fetch('manifest')
+ assert manifest.status==200
+ data=manifest.json()
+ assert data['job_id']==str(jid) and data['render']['qa_passed']
+ assert fetch('credits').status==200
+ subtitles=fetch('captions')
+ assert subtitles.status==200
+ cues=subtitles.text().strip().split('\n\n')
+ assert len(cues)==data['subtitle_count']
+ assert ' '.join(cue.split('\n',2)[2] for cue in cues).split()==data['script'].split()
+ chunk=fetch('video',headers={'Range':'bytes=0-1023'})
+ assert chunk.status==206 and len(chunk.body())==1024
+ v=card.locator('video')
+ v.scroll_into_view_if_needed()
+ v.evaluate('async v=>{window.qaMovie=v; v.muted=true; await v.play()}')
+ page.wait_for_timeout(3000)
+ before=v.evaluate('v=>v.currentTime')
+ page.evaluate('async()=>{await draw()}')
+ page.wait_for_timeout(1200)
+ state=v.evaluate('v=>({same:v===qaMovie,duration:v.duration,width:v.videoWidth,height:v.videoHeight,after:v.currentTime,error:v.error?.message||null})')
+ assert before>2 and state['same'] and state['after']>before and not state['error']
+ assert (state['width'],state['height'],state['duration'])==(1080,1920,data['requested_duration_s'])
+ v.evaluate('async v=>{v.currentTime=v.duration-4;await v.play()}')
+ page.wait_for_timeout(1000)
+ seek=v.evaluate('v=>v.currentTime')
+ assert seek>state['duration']-4
+ v.evaluate('v=>v.pause()')
+ return dict(state,job_id=str(jid),before=before,seek=seek,range_status=chunk.status,srt_cues=len(cues))
+
 def save():target.write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+'\n')
 save()
 try:
@@ -48,6 +86,7 @@ try:
   page.set_viewport_size({'width':1440,'height':1000});page.select_option('#historyView','tests')
   page.wait_for_selector('article');receipt['diagnostics_accessible']=True
   page.select_option('#historyView','user');page.wait_for_function('!document.querySelector("article:not([data-origin=user])")')
+  if args.check_job:receipt['delivery']=check_delivery(page,args.check_job)
   if args.submit_topic:
    page.fill('input[name="topic"]',args.submit_topic);page.select_option('[name="language"]',args.language);page.select_option('[name="duration_s"]',str(args.duration))
    receipt['submission_attempted']=True;receipt['submission_started_at']=datetime.datetime.now(datetime.timezone.utc).isoformat();receipt['request']={'topic':args.submit_topic,'language':args.language,'duration_s':args.duration};save()

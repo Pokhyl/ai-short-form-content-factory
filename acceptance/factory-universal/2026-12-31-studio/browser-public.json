@@ -1,0 +1,34 @@
+{
+  "page_errors": [],
+  "authenticated": false,
+  "submission_attempted": true,
+  "passed": true,
+  "default_user_only": true,
+  "ready_examples": 1,
+  "continuous_playback": {
+    "before": {
+      "time": 5.171237,
+      "width": 1080,
+      "error": null
+    },
+    "after_refresh": {
+      "same": true,
+      "time": 6.462633,
+      "width": 1080
+    }
+  },
+  "mobile_dimensions": {
+    "viewport": 390,
+    "content": 390
+  },
+  "diagnostics_accessible": true,
+  "submission_started_at": "2026-12-31T08:17:54.457160+00:00",
+  "request": {
+    "topic": "Как образовалась вселенная",
+    "language": "uk",
+    "duration_s": 45
+  },
+  "submission_http_status": 202,
+  "submitted_job": "a444bb18-e153-447e-b562-4353a8fcc508",
+  "form_keeps_language_duration": true
+}

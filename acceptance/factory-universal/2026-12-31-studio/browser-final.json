@@ -1,0 +1,38 @@
+{
+  "page_errors": [],
+  "authenticated": false,
+  "submission_attempted": false,
+  "passed": true,
+  "default_user_only": true,
+  "ready_examples": 1,
+  "continuous_playback": {
+    "before": {
+      "time": 5.170793,
+      "width": 1080,
+      "error": null
+    },
+    "after_refresh": {
+      "same": true,
+      "time": 6.463516,
+      "width": 1080
+    }
+  },
+  "mobile_dimensions": {
+    "viewport": 390,
+    "content": 390
+  },
+  "diagnostics_accessible": true,
+  "delivery": {
+    "same": true,
+    "duration": 45,
+    "width": 1080,
+    "height": 1920,
+    "after": 4.348325,
+    "error": null,
+    "job_id": "a444bb18-e153-447e-b562-4353a8fcc508",
+    "before": 2.966981,
+    "seek": 41.965478,
+    "range_status": 206,
+    "srt_cues": 10
+  }
+}

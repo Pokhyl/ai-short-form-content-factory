@@ -1,4 +1,8 @@
-# Current Studio release — 2026-12-08
+# Current Studio release — 2026-12-31
+
+Studio runs application commit `77d8b28`. The user’s Ukrainian 45-second universe question completed in Chrome on `ff7c04f`. Studio can use verified, labelled cosmology diagrams alongside telescope photographs, avoids caching transient search failures and aligns downloadable SRT captions to the chosen voice. A transactional budget check enforces the project’s free-tier ceilings. The Russian follow-up corrects spoken multipliers and century ranges. A photo and matching preview from the same credited sequence count as one source. See [the release checks and limits](../acceptance/factory-universal/2026-12-31-studio/README.md).
+
+# Earlier Studio release — 2026-12-08
 
 Studio runs application commit `bb920e7`. Wikimedia API and photo downloads share the same request spacing. The Studio card distinguishes HTTP 429 from a shortage of suitable images. The Ukrainian 45-second black hole formation candidate passed review with seven telescope observations and two source-linked diagrams. See [the reproduction and frame review](../acceptance/factory-universal/2026-12-07-black-hole/README.md).
 
