@@ -1,0 +1,25 @@
+{
+  "reason": "Verify the original failed advertising brief via the mobile form on 577a09f. New job preserves the first attempt.",
+  "previous": "67bffb7b-91ca-46a5-bc46-fcf4a08e080c",
+  "expected": {
+    "topic": "Сделай рекламу приложения pass polish, приложение это симулятор экзамена по польскому для иностранцов",
+    "language": "uk",
+    "duration_s": 45
+  },
+  "errors": [],
+  "batch_preview": "Тем без повторов · 2 / 20",
+  "width": 390,
+  "submit": "2026-12-31T10:50:33.437364+00:00",
+  "status": 202,
+  "response": {
+    "id": "d309a593-1c89-4030-96d2-334207856178",
+    "status": "queued",
+    "existing": false
+  },
+  "payload": {
+    "topic": "Сделай рекламу приложения pass polish, приложение это симулятор экзамена по польскому для иностранцов",
+    "language": "uk",
+    "duration_s": 45
+  },
+  "survived_refresh": true
+}

@@ -4,6 +4,16 @@ Topic and language → source-grounded vertical MP4 with the selected native voi
 
 Studio: https://studio.hodor.com.pl/ — no password.
 
+## Advertising from a brief
+
+Choose **Ad** for a single job or a batch, enter a name followed by a dash and a description, and choose the voice language and runtime. In a batch put each brief on its own line. Include the intended audience. Plain commands such as “Сделай рекламу приложения …” also activate this path in the default form. The history button restores the old text and settings without resubmitting. The dashboard distinguishes stopped jobs from requests that need more information.
+
+For the API, use the existing jobs or batches endpoint with a topic like `Ad: City Basket — local produce delivery for busy families`. The 180-character bound includes the directive. Use the narration language for the description. Selected templates can handle other languages, including the Russian description of a Polish exam simulator in a Ukrainian ad. Free-form translation is limited. The shared history is public. Do not include private material.
+
+The worker uses the supplied brief, authored templates, local illustrations and the configured voice. It skips Wiki, stock images and external text generation. It supports advertising for a named product, an app, a business automation service and a Polish-language exam simulator. The optional copy comes from these templates. It is not a custom design or a verified demonstration of product functions. No screenshots, customer statistics or price information are inferred. Inspect the finished copy and media before publishing.
+
+The producer draws and verifies the artwork before each voice request, then uses the existing monthly budget check, original voice, alignment, subtitle and render checks. When measured speech is outside the runtime window, only a new text may be attempted, with at most three recordings. A matching completed ad can reuse cached audio after verifying the current product, script, narration language, duration and recording hash. Unclear briefs can require more detail. Automation clients can identify the output by `script_mode` equal to `user brief advertisement` and media provider `studio artwork`. Run `python3 promo_checks.py` in the mounted runtime for offline tests.
+
 ## Video factory
 
 Open [Studio](https://studio.hodor.com.pl/) and paste one topic per line or import a UTF-8 text file. Batch is the default. Choose a shared narration language and duration, then start the batch. Studio removes blank lines and repeated topics and accepts 2–20 distinct topics of 3–180 characters. The single-video button still accepts one topic. The interface supports English and Russian separately from the four narration languages.

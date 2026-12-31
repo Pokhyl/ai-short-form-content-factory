@@ -1,5 +1,9 @@
 # Current video factory release — 2026-12-31
 
+[Studio](https://studio.hodor.com.pl/) runs application commit `577a09f`. An explicit advertising command or the Ad option sends a supplied product brief to a local template and illustration workflow. Single jobs and batches use the same persistent queue, voice allowance, alignment and MP4 checks. The ordinary research workflow remains available. Read the [usage and limits](../factory_universal/README.md) and [mobile verification](../acceptance/factory-universal/2026-12-31-advertising/README.md).
+
+# Earlier video factory release — 2026-12-31
+
 [Studio](https://studio.hodor.com.pl/) runs application commit `a7cb32f`. Batch creation is the default. Submit 2–20 topics by text or TXT, track each job after closing the browser and download ready MP4s, subtitles, credits and manifests in one ZIP. A single persistent worker shares the existing free voice ledger across batch and single requests. The shared Studio history is public. Read [the batch API and operating limits](../factory_universal/README.md) and [the deployment and image checks](../acceptance/factory-universal/2026-12-31-factory/README.md).
 
 # Earlier Studio release — 2026-12-31
