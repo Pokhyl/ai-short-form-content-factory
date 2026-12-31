@@ -2020,6 +2020,9 @@ def semantic_categories(candidate):
 def photographic_metadata(p,painting_scene=False):
  title=p.get('depiction','')
  description=p.get('alt','').removeprefix(title).strip()
+ # Also inspect previously cached stock rows on every new storyboard.
+ if p.get('provider') in {'pixabay','pexels'} and re.search(r'\b(?:abstract|wallpapers?|desktop backgrounds?|free backgrounds?|geometric patterns?|vector art|digital gradients?|background templates?)\b',title+' '+description,re.I):return False
+ if re.search(r'\b(?:oil on canvas|artworks digital representation|paintings by|lithographs by)\b',' '.join(p.get('categories',[])),re.I):return False
  overlays=r'\b(?:added (?:text |color(?:ed)? )?(?:labels|arrows)|(?:modified|marked|overlaid) (?:the )?(?:image |photo(?:graph)? )?with (?:text |color(?:ed)? )?(?:labels|arrows))\b'
  if re.search(overlays,description+' '+p.get('creator',''),re.I):return False
  if re.search(r'\b(?:simulated (?:view|image|photo)|computer simulation|annotations?|conceptual (?:view|map|image)|compass and scale)\b',title+' '+description[:350],re.I):return False
@@ -2336,6 +2339,10 @@ def depicted_process_equipment(photo,slot):
 def photo_score(p,slot,topic):
  painting_scene=bool(slot.get('process_intent') and scene_actions(slot['text'])=={'decorate'})
  if not photographic_metadata(p,painting_scene):return -1
+ if photo_index.metaphorical_use(slot.get('entity_profile',{}),p):return -1
+ if slot.get('detail'):
+  rule=photo_index.DETAILS[slot['detail']]
+  return 30 if p.get('provider')=='commons' and re.search(rule['metadata'],p.get('alt','')[:350],re.I) else -1
  if slot.get('cosmology'):
   from cosmology import observation_score
   return observation_score(p) if slot['cosmology']=='galaxies' and institutional_astronomical_photo(p) else -1
@@ -2521,6 +2528,10 @@ def release_pixel_verifier():
  trim=getattr(CDLL(None),'malloc_trim',None)
  if trim is not None:trim(0)
 def pixel_check(raw,topic,slot,candidate=None):
+ if slot.get('detail'):
+  rule=photo_index.DETAILS[slot['detail']]
+  return get_pixel_verifier().check(raw,rule['subject'],set(),'',[],topic,
+   extra_positives=[rule['positive']],extra_negatives=[rule['negative']])
  if slot.get('cosmology')=='galaxies':
   return get_pixel_verifier().check(raw,'a deep field telescope photograph of distant galaxies',set(),'',[],topic,
    extra_positives=['Many galaxies of different sizes in a dark star field observed by a space telescope.','Hubble Space Telescope image of a cluster of distant galaxies.'],
@@ -2651,6 +2662,7 @@ def photo_audit_context(topic,slot):
  if not target and (slot.get('process_intent') or not slot.get('source_driven')):context['caption']=slot['text']
  if slot.get('occupation_scene'):context['occupation_caption']=slot['text']
  if slot.get('process_equipment_descriptions'):context['process_equipment']=slot['process_equipment_descriptions']
+ if slot.get('detail'):context['detail']=slot['detail']
  if slot.get('hosting_photo'):context['hosting_photo']=True
  if slot.get('operation'):context['operation']=slot['operation']
  if slot.get('cosmology'):context['cosmology']=slot['cosmology']
@@ -2700,7 +2712,7 @@ def rank_storyboard_photos(candidates,scene_slots,beat_for_shot,topic):
    choices.extend({**slot,'visual_target':target} for target in slot['visual_targets'] if target['id']!=slot['visual_target']['id'])
   options=[];eligible={}
   for choice in choices:
-   key=(beat,(choice.get('visual_target') or {}).get('id'))
+   key=(beat,(choice.get('visual_target') or {}).get('id'),choice.get('detail'))
    if key not in scores:
     scored={index:score for index,candidate in enumerate(candidates) if (score:=photo_score(candidate,choice,topic))>=0}
     scores[key]=(scored,sorted(scored,key=lambda index:order(index,scored[index])))
@@ -3371,7 +3383,7 @@ def photo_selection_order(beat_for_shot,scene_slots,eligible_by_shot):
   ordinals.append(seen.get(beat,0));seen[beat]=seen.get(beat,0)+1
  def priority(index):
   slot=scene_slots[index]
-  specific=bool(slot.get('visual_target')) or (slot.get('process_intent') and scene_actions(slot['text'])!={'production'})
+  specific=bool(slot.get('visual_target') or slot.get('detail')) or (slot.get('process_intent') and scene_actions(slot['text'])!={'production'})
   return (ordinals[index]>=2,not specific,len(eligible_by_shot[index]),ordinals[index],index)
  return sorted(range(len(beat_for_shot)),key=priority)
 
@@ -3462,6 +3474,7 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
   event_queries=set(query_plan([{**slot,'visual_targets':[target for target in slot.get('visual_targets',[]) if target.get('intent',{}).get('name')=='person event']} for slot in slots]))
   bind_human_images([candidate for candidate in candidates if candidate.get('query') in portrait_queries|event_queries],profile)
  if named_place_subject(sources[0].get('entity_profile',{})) or slots[0].get('process_intent'):candidates=bind_place_images(candidates,sources[0]['entity_profile'])
+ photo_index.bind_details(sys.modules[__name__],scene_slots,beat_for_shot,candidates)
  if not candidates or (fill_missing is None and len(candidates)<visual_count):raise PhotoPoolTooSmall(len(candidates),minimum)
  competitors=[] if slots[0].get('process_intent') else visual_competitors(media_topic,candidates)
  for slot in slots:slot['visual_competitors']=competitors
@@ -3598,6 +3611,7 @@ def _prepare_visuals(jid,sources,topic,lang,duration,slots,visual_count,minimum,
     except Exception as e:
      rejected_contexts.add(context);rejection_reasons.append(scrub_error(e));shutil.rmtree(folder,ignore_errors=True);continue
     row=dict(credit);row.update({'visual_target':None if is_context else slot.get('visual_target'),'visual_role':'hosting context' if is_context else 'telescope observation' if is_observation else slot.get('visual_role'),'pixel_verification':pixel_audit,'caption':slot['text'],'article_title':sources[slot['source_index']]['title'],'article_url':sources[slot['source_index']]['url'],'asset_sha256':hashlib.sha256(final.read_bytes()).hexdigest()})
+    if slot.get('detail'):row['detail']=slot['detail'];row['visual_role']=photo_index.DETAILS[slot['detail']]['subject']
     found={'provider':p,'shot':shot,'path':final,'hash':row['asset_sha256'],'phash':ph,'fingerprint':source_fingerprint,'row':row};break
    if found is not None:break
   if found is None:
@@ -3808,6 +3822,8 @@ def run_job(jid):
   from schematics import transcript_aliases
   aliases=transcript_aliases(sources[0],lang,visual_state['script']) if sources[0].get('schematic_plan') else {}
   groups=aligned_cuts(jid,slots,shots_per_beat,beat_starts[1:]+[target],audio_ms,DATA/'alignments'/jid/'whisper.json',aliases)
+  photo_index.align_details(selected,groups)
+  visual_rows=[item['row'] for item in selected]
   cuts=[cue for group in groups for cue in group]
   for i,(item,(caption,end)) in enumerate(zip(selected,cuts,strict=True)):
    beat=beat_for_shot[i];spoken_end=min(target,slots[beat]['speech_end_ms']);speech_start=max(cursor,slots[beat]['speech_start_ms']);speech_end=min(end,spoken_end,audio_ms)

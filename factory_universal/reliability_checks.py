@@ -64,6 +64,35 @@ class Reliability(unittest.TestCase):
                         {'id':'Q1','kind':'entity','name':'Example','visual_description':'a spiral galaxy'}):
             self.assertFalse(photo_index.supports_stock(app,profile,[{'text':'An example.'}]))
 
+    def test_stock_wallpaper_is_not_a_photo(self):
+        for provider in ('pixabay','pexels'):
+            self.assertFalse(app.photographic_metadata(dict(provider=provider,alt='abstract, free background, rainbow, pattern, lines, wallpaper')))
+            self.assertFalse(app.photographic_metadata(dict(provider=provider,alt='geometric patterns in rainbow colours')))
+            self.assertTrue(app.photographic_metadata(dict(provider=provider,alt='A rainbow over a beach, cliffs in the background.')))
+
+    def test_symbols_do_not_depict_natural_phenomena(self):
+        for alt in ('Flying rainbow flag at Taiwan Pride', 'File:Inca rainbow flags.jpg Wiphala', 'Прапор веселки'):
+            self.assertTrue(photo_index.metaphorical_use({'name':'rainbow'}, {'alt':alt}))
+            self.assertFalse(photo_index.metaphorical_use({'name':'rainbow flag'}, {'alt':alt}))
+        self.assertFalse(photo_index.metaphorical_use({'name':'rainbow'}, {'alt':'A double rainbow in Seattle'}))
+
+    def test_detail_matches_actual_subtitle(self):
+        daylight = dict(provider='pexels',id='41',alt='A rainbow in a bright sky',height=1000,width=800)
+        night = dict(provider='commons',id='43',alt='Moonbow over castle',height=800,width=900)
+        slots=[dict(text='Зір людини. Місячна веселка виглядає білястою.',entity_profile={'name':'rainbow'}) for _ in range(3)]
+        candidates=[daylight]
+        with patch.object(app,'category_photos',return_value=[night]):
+            photo_index.bind_details(app,slots,[0,0,0],candidates)
+        self.assertEqual(len(candidates),2)
+        self.assertEqual(app.photo_score(daylight,slots[0],'rainbow'),-1)
+        self.assertGreater(app.photo_score(night,slots[0],'rainbow'),0)
+        self.assertNotIn('detail',slots[1])
+        selected=[{'row':{'detail':'rainbow'}},{'row':{}},{'row':{}},{'row':{'next':1}}]
+        groups=[[('Зір людини.',1000),('Місячна',2000),('веселка виглядає білястою.',3000)],[('Інша тема.',4000)]]
+        photo_index.align_details(selected,groups)
+        self.assertEqual(selected[2]['row']['detail'],'rainbow')
+        self.assertEqual(selected[3]['row'],{'next':1})
+
     def test_stock_backoff(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(app,'ROOT',Path(tmp)), patch.object(app,'SETTINGS',{'broker_token':'fixture'}), patch.object(stock.urllib.request,'urlopen') as remote:
             remote.return_value.__enter__.return_value.read.return_value=b'{"status":429,"headers":{"x-ratelimit-reset":"90"}}'
